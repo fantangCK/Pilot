@@ -23,6 +23,14 @@ PILOT_MODEL=all  PILOT_SYSROOT=/path/to/target/sysroot bash modules/sample/build
 
 `build.sh` 会自动检查 ELF64 AArch64、无 `TEXTREL`、`pilot_module_init` 与 `pilot_module_model_<id>` 符号，并调用 `tools/verify_module_release.py` 校验内嵌元数据。
 
+示例先在输出目录中临时构建，校验通过后才替换旧文件。FX30 6.01 的保守构建策略仅允许带版本的 GLIBC 导入使用 `GLIBC_2.17`，这不代表机身安装的 libc 版本。若发现 `GLIBC_2.34` 等较新依赖，请检查工具链头文件与库是否匹配目标机型。
+
+可单独复查现有产物（需要 GNU `readelf`）：
+
+```sh
+python3 tools/verify_module_release.py sample build/pilot_sample_fx30.so --inspect --model fx30
+```
+
 ## 宿主机单元测试
 
 ```sh
