@@ -1,6 +1,6 @@
 # pilot_sdb (Sony Debug Bridge)
 
-A Pilot module for **Sony ILCE-6700 2.00** and **Sony ILCE-7CM2 (A7 C II) 2.01**.
+A Pilot module for **Sony ILCE-6700 2.00**, **Sony ILCE-7CM2 (A7 C II) 2.01** and **Sony ILME-FX30 6.01**.
 It brings up `wlan0` without the camera menu, runs a token-authenticated TCP
 debug server on port `5555`, and exposes remote shell, SD-card `Fsys` I/O,
 AP/CP memory access, an AP debug-module loader and reboot.
@@ -23,7 +23,7 @@ Pro; see [`a7c2/A7C2_PORT.md`](a7c2/A7C2_PORT.md).
 
 - **Auto Wi-Fi bring-up**: opens `libWlanResource.so`, calls
   `startWlan(0, 0, 0)`, starts `wpa_supplicant` with SDB's own config and runs
-  `dhcpcd` without menu/WPS prompts. On A7 C II 2.01 the `startWlan` entry
+  `dhcpcd` without menu/WPS prompts. On A7 C II 2.01 and FX30 6.01 the `startWlan` entry
   words are checked before the call.
 - **System Wi-Fi reuse**: if `wlan0` already has an IPv4 address from the
   camera's stock Wi-Fi service, SDB reuses that connection and does not read
@@ -71,16 +71,18 @@ Pro; see [`a7c2/A7C2_PORT.md`](a7c2/A7C2_PORT.md).
 | --- | --- | --- | --- |
 | Sony ILCE-6700 | 2.00 | `pilot_sdb.so` | Same `sus`/`res` entry contract as the previous upstream SDB hooks; `startWlan` call kept compatible with 0.1.0 |
 | Sony ILCE-7CM2 (A7 C II) | 2.01 | `pilot_sdb_a7c2.so` | IDA-verified 2.01 entry words + A7 C II trampoline |
+| Sony ILME-FX30 | 6.01 | `pilot_sdb_fx30.so` | Same verified Wi-Fi entry words as A7 C II; experimental |
+
+The earlier FX30 port was used on hardware for Wi-Fi connection, file transfer and restart. This integration retains upstream authentication and permissions. It has only been cross-built and host-tested, not retested on camera.
 
 The module exports the per-model `pilot_module_model_<model>` marker. The
 A7 C II loader rejects a module with a missing or wrong tag. Other bodies and
 firmware versions are not claimed.
 
 `pilot_sdb.so` is the generic module asset and A6700 artifact;
-`pilot_sdb_a7c2.so` is the A7 C II build. Both are built from the same source
-with `-DPILOT_MODEL_A6700` / `-DPILOT_MODEL_A7C2`. The module reads its own
+`pilot_sdb_a7c2.so` is the A7 C II build. The FX30 build is `pilot_sdb_fx30.so`. The module reads its own
 loaded filename to derive its data directory (the filename stem) and the UI
-description name, so either artifact name works in `modules.json`.
+description name, so each artifact name works in `modules.json`.
 
 `pilot_menu_ui.so` is an **optional** UI provider; SDB still runs without it
 (only the description update is skipped). The manifest therefore has no hard
@@ -99,7 +101,11 @@ PILOT_A6700_SYSROOT=/path/to/a6700-sysroot bash modules/sdb/build.sh
 PILOT_A7C2_SYSROOT=/path/to/a7c2-sysroot \
   PILOT_MODEL=a7c2 bash modules/sdb/build.sh
 
-# both default artifacts
+# FX30 6.01 -> build/pilot_sdb_fx30.so
+PILOT_FX30_SYSROOT=/path/to/fx30-sysroot PILOT_MODEL=fx30 bash modules/sdb/build.sh
+PILOT_MODEL=fx30 bash modules/sdb/tests/run_host_tests.sh
+
+# all three artifacts
 PILOT_SYSROOT=/path/to/sysroot PILOT_MODEL=all bash modules/sdb/build.sh
 ```
 
@@ -144,6 +150,7 @@ cwd marker wrapper/scanner.
    | --- | --- | --- |
    | A6700 | `pilot_sdb.so` | `/pilot/modules/pilot_sdb/wifi.conf` |
    | A7 C II | `pilot_sdb_a7c2.so` | `/pilot/modules/pilot_sdb_a7c2/wifi.conf` |
+   | FX30 | `pilot_sdb_fx30.so` | `/pilot/modules/pilot_sdb_fx30/wifi.conf` |
 
    The data directory is always `/pilot/modules/<module filename without .so>/`.
    If you rename the artifact, use the new stem for `wifi.conf` and

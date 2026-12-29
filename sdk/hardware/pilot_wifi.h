@@ -485,7 +485,7 @@ static inline int pilot_wifi_start_hw(void *wlan_handle)
     void *sym = dlsym(h, PILOT_WIFI_STARTWLAN_SYMBOL);
     if (!sym)
         return -999;
-#if defined(PILOT_MODEL_A7C2)
+#if defined(PILOT_MODEL_A7C2) || defined(PILOT_MODEL_FX30)
     static const uint32_t expected[] = PILOT_WIFI_STARTWLAN_WORDS;
     if (!pilot_wifi_words_match(sym, expected,
                                 sizeof(expected) / sizeof(expected[0])))

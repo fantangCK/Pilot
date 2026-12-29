@@ -2,7 +2,7 @@
 
 [English](README.md) · 中文
 
-面向 **Sony ILCE-6700 2.00** 与 **Sony ILCE-7CM2（A7 C II）2.01** 的 Pilot
+面向 **Sony ILCE-6700 2.00**、**Sony ILCE-7CM2（A7 C II）2.01** 与 **Sony ILME-FX30 6.01** 的 Pilot
 模块。相机开机时静默拉起 `wlan0`，在 TCP `5555` 端口运行带 token 认证的
 调试服务：远程 shell、SD 卡 `Fsys` 文件传输、AP/CP 内存读写、AP 调试模块
 装载以及远程重启。
@@ -24,7 +24,7 @@ socket / 线程 / Wi-Fi / discovery 之前直接 inactive）、`APMEM`、`MOD`/`
 
 - **自动起网**：打开 `libWlanResource.so`，调用 `startWlan(0, 0, 0)`，用 SDB
   自己的配置启动 `wpa_supplicant` 并运行 `dhcpcd`，无需菜单/WPS 操作。
-  A7 C II 2.01 在调用前校验 `startWlan` 入口字节指纹。
+  A7 C II 2.01 和 FX30 6.01 在调用前校验 `startWlan` 入口字节指纹。
 - **复用原厂 Wi-Fi**：如果 `wlan0` 已经由相机原厂 Wi-Fi 服务获取 IPv4，
   SDB 直接复用该连接，不读取 SDB 的 SSID/PSK 来起网，也不会额外启动
   `wpa_supplicant`/`dhcpcd`。此时 suspend 时不触碰原厂 Wi-Fi 进程和接口。
@@ -65,14 +65,16 @@ socket / 线程 / Wi-Fi / discovery 之前直接 inactive）、`APMEM`、`MOD`/`
 | --- | --- | --- | --- |
 | Sony ILCE-6700 | 2.00 | `pilot_sdb.so` | `sus`/`res` 沿用既有上游 hook 入口契约；`startWlan` 保持 0.1.0 的 dlsym+调用行为 |
 | Sony ILCE-7CM2（A7 C II） | 2.01 | `pilot_sdb_a7c2.so` | IDA 实测的 2.01 入口指纹 + A7 C II trampoline |
+| Sony ILME-FX30 | 6.01 | `pilot_sdb_fx30.so` | 已核对与 A7 C II 匹配的 Wi-Fi 入口指纹；实验性支持 |
+
+早期 FX30 移植版在真机上验证过无线连接、文件传输和重启。本次整合保留了上游认证与权限逻辑，仅完成交叉编译和宿主机测试，尚未重新上机。
 
 模块导出对应机型的 `pilot_module_model_<model>` 标记；A7 C II loader 会拒绝
 缺失或错误标记的模块。其他机型/固件不在声明范围内。
 
 `pilot_sdb.so` 是通用模块资产与 A6700 产物，`pilot_sdb_a7c2.so` 是 A7 C II
-产物；两者由同一份源码分别以 `-DPILOT_MODEL_A6700` / `-DPILOT_MODEL_A7C2`
-构建。模块根据自身加载文件名（`dladdr`）推导数据目录（文件名去掉 `.so`）
-和 UI 描述名，因此两种产物名都可用于 `modules.json`。
+产物，`pilot_sdb_fx30.so` 是 FX30 产物。模块根据自身加载文件名（`dladdr`）推导数据目录（文件名去掉 `.so`）
+和 UI 描述名，因此三种产物名都可用于 `modules.json`。
 
 `pilot_menu_ui.so` 是**可选** UI provider；没有它 SDB 仍可运行，只是不更新
 模块描述。因此 manifest 不声明硬性 `requires`。
@@ -89,7 +91,11 @@ PILOT_A6700_SYSROOT=/path/to/a6700-sysroot bash modules/sdb/build.sh
 PILOT_A7C2_SYSROOT=/path/to/a7c2-sysroot \
   PILOT_MODEL=a7c2 bash modules/sdb/build.sh
 
-# 同时构建两个默认产物
+# FX30 6.01 -> build/pilot_sdb_fx30.so
+PILOT_FX30_SYSROOT=/path/to/fx30-sysroot PILOT_MODEL=fx30 bash modules/sdb/build.sh
+PILOT_MODEL=fx30 bash modules/sdb/tests/run_host_tests.sh
+
+# 同时构建三个默认产物
 PILOT_SYSROOT=/path/to/sysroot PILOT_MODEL=all bash modules/sdb/build.sh
 ```
 
@@ -129,6 +135,7 @@ qemu 测试实际执行生成的 AArch64 suspend/resume stub、校验寄存器�
    | --- | --- | --- |
    | A6700 | `pilot_sdb.so` | `/pilot/modules/pilot_sdb/wifi.conf` |
    | A7 C II | `pilot_sdb_a7c2.so` | `/pilot/modules/pilot_sdb_a7c2/wifi.conf` |
+   | FX30 | `pilot_sdb_fx30.so` | `/pilot/modules/pilot_sdb_fx30/wifi.conf` |
 
    数据目录始终是 `/pilot/modules/<模块文件名去掉 .so>/`。若重命名产物，
    请同步使用新的文件名 stem。

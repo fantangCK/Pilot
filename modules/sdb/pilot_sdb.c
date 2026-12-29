@@ -3,7 +3,12 @@
  * SPDX-License-Identifier: MIT
  * Pilot: https://github.com/Himpq/Pilot
  */
+#if defined(PILOT_MODEL_FX30) && !defined(SDB_HOST_TEST)
+/* Avoid the glibc 2.38 C23 redirects with a runtime-only FX30 sysroot. */
+#define _DEFAULT_SOURCE
+#else
 #define _GNU_SOURCE
+#endif
 #include "pilot_compat.h"
 #include "pilot_mod_util.h"
 #include "pilot_sha256.h"
@@ -35,7 +40,9 @@ PILOT_MODULE_META("pilot_sdb", "0.2.1", "cpmem=1,apmem=1,mod=1,runso=1,reboot=1"
 /* The A7 C II loader rejects a module whose exported model tag differs. */
 PILOT_DECLARE_MODULE_MODEL();
 
-#if defined(PILOT_MODEL_A7C2)
+#if defined(PILOT_MODEL_FX30)
+#define SDB_MODEL_ID "ILME-FX30"
+#elif defined(PILOT_MODEL_A7C2)
 #define SDB_MODEL_ID "ILCE-7CM2"
 #else
 #define SDB_MODEL_ID "ILCE-6700"
