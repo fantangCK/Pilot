@@ -1,5 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
+case "${PILOT_MODEL:-a6700}" in
+    fx30)
+        export PILOT_A6700_SYSROOT="${PILOT_FX30_SYSROOT:-${PILOT_SYSROOT:-${PILOT_A6700_SYSROOT:-}}}"
+        exec bash "$(dirname "$0")/fx30/build.sh" "$@" ;;
+    a6700) ;;
+    *) echo "Unsupported video_modes model: $PILOT_MODEL" >&2; exit 2 ;;
+esac
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 MOD="$ROOT/modules/video_modes"
 SYSROOT=${PILOT_A6700_SYSROOT:-/home/cameraemu/.cache/a6700-kernel-20230712/a6700-original-boot/pilot-merged-root-test}

@@ -6,13 +6,13 @@
 
 - 检查时项目 HEAD `69def6e`，Pilot 存在大量未提交改动和未跟踪文件（包括 native_profile.inc），pilot/upstream 也有改动。重新保存 HEAD、子模块状态、工作区差异、未跟踪文件清单及源码哈希。保留原工作区，不清理、不覆盖、不把裸 HEAD 当成可复现基线。
 - 旧参考 `reference/fx30-open-gate-test` HEAD `afc0620e9ffe36bce8e8631a5ac68eafbe87cc4b`；Patch Kit `ArcaneLantern/arcane-lantern-patch-kit` 分支 next-0.3.2 检查时为 `709800d5e496ee4fc88fd8f028a53bf0a6723410`。临时检出 `%TEMP%/fx30-al-709800d5` 可能消失，核对提交再用。不要假设该提交就是邮件构建 52017487324。
-- Pilot 已有 `pilot/modules/videomodel/og4_order.h`、`pilot_videomodel.c`、`build.sh`、`pilot/modules/tests/test_og4_order.c` 的实验配置。`PILOT_OG4_ORDER_LAB=1` 改全部 4K OG 共用的一行，不是仅 HS 50p。默认关闭。仅表测试和模块交叉编译通过；无完整安装包、真机或 422 验收。不可直接部署临时 so。
+- Pilot 已有 `pilot/modules/video_modes/fx30/og4_order.h`、`pilot_videomodel.c`、`build.sh`、`pilot/modules/tests/test_og4_order.c` 的实验配置。`PILOT_OG4_ORDER_LAB=1` 改全部 4K OG 共用的一行，不是仅 HS 50p。默认关闭。仅表测试和模块交叉编译通过；无完整安装包、真机或 422 验收。不可直接部署临时 so。
 - 第一阶段不修改、构建、验证 RAMFX，不动 5.7K、HD OS、Proxy、播放修复和无关菜单。上游注释、A6700、6.00 和邮件是线索，不是 6.01 写入依据。
 
 ## 1. 先交付可复核的差异报告（只读）
 
 1. 从 Patch Kit 的 `catalogue/features/open-gate-menu/src/` 读取 `bodies/ILME-FX30-6.01.toml`、`ogmenu.py`、`steps.py`、`menu.c`，沿构建工作流追踪 `--tables` 的真实输入、版本、许可与哈希。分别解析 PAL、NTSC，保留各自步骤顺序。缺失项标为 blocked，列明需要提供的文件，不从名称、地址或其他机型补造数据。
-2. Pilot 侧检查 `pilot/modules/videomodel/gen_fx30_vm_tables.py`、`fx30_vm_tables.h`、`pilot_videomodel.c`、`recording.inc`、`native_profile.inc`、`hs_profile.inc` 和播放配对。按实际编译路径确认最终目标字节，不靠 grep 名称判断缺失。不要手改生成头。
+2. Pilot 侧检查 `pilot/modules/video_modes/fx30/gen_fx30_vm_tables.py`、`fx30_vm_tables.h`、`pilot_videomodel.c`、`recording.inc`、`native_profile.inc`、`hs_profile.inc` 和播放配对。按实际编译路径确认最终目标字节，不靠 grep 名称判断缺失。不要手改生成头。
 3. 建议产物 `pilot/tools/og4_audit.py`（离线只读）、`pilot/docs/og4-delta.md`。报告按层级、地址空间、机型、制式、模式、长度、原厂前像、目标值、来源、重叠与恢复归属分类：等价/不同/缺失/证据不足。比较最终合成状态，区分覆盖同一行与新增行。不得提交私有固件或快照。
 4. 优先核对 `ogfile2560_50p`、`ogfile2560_hs8`、`encmem`；邮件“六行”不是预设差异数量。确认 av-cam 文件偏移 0x3926e8 是四个小端 32 位值：stock 000/473/476/479，旧 486/474/477/47a，候选 477/486/474/47a（均十六进制）。核对其他块消费者及所有 4K 档位。59.0/50.8/100.8 MB 为上游数据，非本机测量。
 5. 独立核对 `zafrec`、`zafrec50`、`ogsq830`、`ddxbase` 的适用范围和依赖；另列 HDMI、clipinfo、avdec 的等价性。不得把 ZAF 条带与 422 启录重启认作同一故障。
@@ -45,7 +45,7 @@ S-I、NTSC 29.97p、HDMI 新功能另立项目，不作为本轮默认交付。�
 
 ## 5. 构建、真机放行与交接
 
-1. WSL ext4 隔离构建，记录工具链、相机库来源及有效开关。分别运行 Pilot host 回归和 `pilot/modules/videomodel/build.sh` 默认/实验构建。核验 AArch64、GLIBC ≤ 2.17、入口、SHA-256。检查完整 Pilot 打包入口是否透传开关，解包核对模块哈希，避免旧缓存。产物目录分离，交付默认恢复包、实验包、清单及测试报告。不得把单模块当 SD 包。
+1. WSL ext4 隔离构建，记录工具链、相机库来源及有效开关。分别运行 Pilot host 回归和 `PILOT_MODEL=fx30 bash pilot/modules/video_modes/build.sh` 默认/实验构建。核验 AArch64、GLIBC ≤ 2.17、入口、SHA-256。检查完整 Pilot 打包入口是否透传开关，解包核对模块哈希，避免旧缓存。产物目录分离，交付默认恢复包、实验包、清单及测试报告。不得把单模块当 SD 包。
 2. QEMU 如需启动，遵守 AGENTS.md 的 WSL 重启及冷启动要求；先确认不影响其他任务。只验加载链、菜单、取消/返回、错误提示和 Reset；不能证明 CP、传感器、编码与真实录制。记录未测项。
 3. 真机必须另获机主确认。先只读识别 FX30 6.01、既有补丁、模式、镜头、制式、存储和恢复路径。优先可撤销实验；不默认刷 AP。若涉及固件修改，依仓库规定清理 WBI；Pilot AP 只能走 `fx30.py` / `pilot/pilot_flash.py` wrapper。禁绕过外来状态保护。换包前用原构建 Reset 并确认 stock。
 4. 先 stock 对照，再默认版，再单变量实验。照片模式预设格式后进入视频。先 PAL HS 50p 420（150/75/45M），再 S 25/50p、NTSC S/HS 23.98p；每档记录实际尺寸、帧率、像素格式、时长、帧时间戳、预览、AF、机内回放及 Reset。422 单独放行，不能以菜单可选代替成片。休眠、暖启、冷启单独记录。

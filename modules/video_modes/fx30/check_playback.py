@@ -7,7 +7,7 @@ from pathlib import Path
 
 
 DESIGN = (
-    Path(__file__).resolve().parents[3]
+    Path(__file__).resolve().parents[4]
     / "reference/fx30-open-gate-test/windows/tools/modding/designs/avdec8k_fx30_v1.json"
 )
 

@@ -5,7 +5,7 @@ from pathlib import Path
 KIT = Path(sys.argv[1])
 OUT = Path(sys.argv[2])
 SRC = Path(__file__).resolve().parent
-OG = SRC.parent/'modules/videomodel'
+OG = SRC.parent/'modules/video_modes/fx30'
 REV = '709800d5e496ee4fc88fd8f028a53bf0a6723410'
 
 def read(path):
@@ -97,7 +97,7 @@ paths=['bodies/ILME-FX30-6.01.toml','ogmenu.py','steps.py','menu.c']
 files={p:read('features/open-gate-menu/src/'+p) for p in paths}
 families=tomllib.loads(files[paths[0]].decode())['families']
 files['catalogue']=raw
-for path in [OG/x for x in ['fx30_vm_tables.h','og4_order.h','pilot_videomodel.c','recording.inc','native_profile.inc','hs_profile.inc','gen_fx30_vm_tables.py']]+list((OG.parent/'playback').glob('pb_*.h')):
+for path in [OG/x for x in ['fx30_vm_tables.h','og4_order.h','pilot_videomodel.c','recording.inc','native_profile.inc','hs_profile.inc','gen_fx30_vm_tables.py']]+list((OG.parents[1]/'playback').glob('pb_*.h')):
     files[path.name]=path.read_bytes()
 (OUT/'inputs.json').write_text(json.dumps(dict(rev=REV,families=families,sha256={p:hashlib.sha256(b).hexdigest() for p,b in files.items()}),indent=2))
 with tempfile.TemporaryDirectory() as tmp:

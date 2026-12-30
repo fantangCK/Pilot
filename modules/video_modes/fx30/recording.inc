@@ -1,5 +1,5 @@
 /* Sony recording settings share the video module's mode lock. No CP access. */
-#include "../common/fx30_abi.h"
+#include "../../common/fx30_abi.h"
 struct bank_row { uint32_t va, value, show, inhibit; };
 struct bank {
     uint32_t parent, pid, rows, count, get, set, inhibit;

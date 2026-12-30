@@ -1,8 +1,8 @@
 #include <assert.h>
 #include <stdint.h>
 #include <string.h>
-#include "../videomodel/fx30_vm_tables.h"
-#include "../videomodel/og4_order.h"
+#include "../video_modes/fx30/fx30_vm_tables.h"
+#include "../video_modes/fx30/og4_order.h"
 int main(void){
     struct vm_patch copy[sizeof OG_AVCAM/sizeof *OG_AVCAM];
     assert(og4_order(copy,OG_AVCAM));

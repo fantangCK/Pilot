@@ -1,6 +1,6 @@
 #include <assert.h>
 #include <stdint.h>
-#include "../videomodel/og_entry.h"
+#include "../video_modes/fx30/og_entry.h"
 int main(void){
     assert(og_proxy_allowed(1,0) && og_proxy_allowed(1,1));
     assert(!og_proxy_allowed(0,1) && !og_proxy_allowed(2,0));

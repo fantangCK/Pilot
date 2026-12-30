@@ -1,4 +1,4 @@
-#include "../videomodel/pilot_videomodel.c"
+#include "../video_modes/fx30/pilot_videomodel.c"
 #include <assert.h>
 
 /* Sparse CP fixture: exact production 4K table sizes, never device memory. */

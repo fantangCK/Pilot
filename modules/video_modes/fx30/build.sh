@@ -5,11 +5,11 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-UPSTREAM="$ROOT/../.."
+UPSTREAM="$ROOT/../../.."
 SYSROOT="${PILOT_A6700_SYSROOT:?set PILOT_A6700_SYSROOT to the extracted firmware root}"
 CC="${AARCH64_CC:-aarch64-linux-gnu-gcc}"
-MODEL_MACRO="${PILOT_MODEL_MACRO:-PILOT_MODEL_FX30}"
-OUT="${1:-$ROOT/build/pilot_videomodel.so}"
+MODEL_MACRO=PILOT_MODEL_FX30
+OUT="${1:-$ROOT/../build/pilot_videomodel.so}"
 
 EXTRA_DEFS=()
 case "${PILOT_OG_HS100_LAB:-0}" in

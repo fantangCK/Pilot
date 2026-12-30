@@ -23,12 +23,12 @@ static get_fn fx_get(unsigned id);
 static set_fn fx_set(unsigned id);
 static void toast(const char *msg) { assert(msg); }
 #define fx_check_anchors(api, base, anchors, n) ((void)(anchors), !corrupt)
-#include "../videomodel/recording.inc"
+#include "../video_modes/fx30/recording.inc"
 static int og_rate(unsigned f,unsigned r,unsigned v) {
     return f==7 && (r ? v==1 || v==3 : v==4);
 }
 static int og_quality(const struct bank *b,unsigned v) { return bank_item(b,v)!=NULL; }
-#include "../videomodel/native_profile.inc"
+#include "../video_modes/fx30/native_profile.inc"
 static unsigned get_fmt(void) { return fmt; }
 static unsigned get_fps(void) { return fps; }
 static unsigned get_quality(void) { return quality; }
@@ -97,7 +97,7 @@ static set_fn target_set(unsigned id) {
 }
 #define fx_get target_get
 #define fx_set target_set
-#include "../videomodel/og57_switch.inc"
+#include "../video_modes/fx30/og57_switch.inc"
 #undef fx_get
 #undef fx_set
 static void test_og57_switch(void) {

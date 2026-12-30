@@ -1,7 +1,7 @@
 """Generate 5.7K data from the FX30 design kit, checking stock and Pilot preimages."""
 from pathlib import Path
 import hashlib, json, re, sys
-root=Path(__file__).resolve().parents[3]
+root=Path(__file__).resolve().parents[4]
 design=root/'reference/fx30-open-gate-test/windows/tools/modding/designs'
 sysroot=Path(sys.argv[1])
 def load(name):

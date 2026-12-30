@@ -34,7 +34,7 @@ done
 declare -a specs=(
   'menu_ui:tools/build-device-menu.sh:pilot_menu_ui.so'
   'checks:modules/checks/build.sh:pilot_checks.so'
-  'videomodel:modules/videomodel/build.sh:pilot_videomodel.so'
+  'video_modes:modules/video_modes/build.sh:pilot_videomodel.so'
   'playback:modules/playback/build.sh:pilot_playback.so'
   'looks:modules/looks/build.sh:pilot_looks.so'
   'fwverify:modules/fwverify/build.sh:pilot_fwverify.so'

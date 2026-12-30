@@ -4,7 +4,7 @@ from hashlib import sha256
 import re
 import sys
 
-BASE = Path(__file__).resolve().parents[3]
+BASE = Path(__file__).resolve().parents[4]
 SOURCE = BASE / 'reference/fx30-open-gate-test/contrib/fx30-6.00-pal/expected_mp_ogfile50p_fx30_relink.h'
 
 def generate(image):

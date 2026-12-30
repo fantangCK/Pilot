@@ -3,9 +3,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "../videomodel/fx30_vm_tables.h"
-#include "../videomodel/og50_data.h"
-#include "../videomodel/av_transaction.h"
+#include "../video_modes/fx30/fx30_vm_tables.h"
+#include "../video_modes/fx30/og50_data.h"
+#include "../video_modes/fx30/av_transaction.h"
 #define N(a) (sizeof(a)/sizeof(*(a)))
 static int run(uint8_t *buf,size_t size,int apply,int *already) {
     return av_transaction(buf,0,size,OG50_AV,N(OG50_AV),OG50_GUARDS,N(OG50_GUARDS),apply,already);

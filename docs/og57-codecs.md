@@ -16,7 +16,7 @@
 
 - 本地 Pilot upstream `827b900`（本地 `origin/main` 的 `68398b7` 未改视频）：`modules/video_modes/video_mode_menu.h` 的 OG57K 行与 `movie_format_in_mode`；`al6k_tables.h` 的 `AL6K_57K_AVCAM` / `AL6K_57K_LIBMPR`，码控变更 `4d35c1a`。这是 α6700 的实现证据，不代表每一档有实拍验证。6K HS 的 150/200M 复用不用于 5.7K。
 - FX30 使用 `ogfile57r300m1_fx30_v4` 的 HS/S 布局，11 组高码率参数换用上游三元组；`og_xavcsi_fx30_601` 定位原生 113、114、116、117 四个描述符，分别核对双核参数、profile key、码率类别、帧率与原始字节。S-I 只更新 24/25 的尺寸、分核、等级与 libmpr comb 9，不套用 4K 的 VPRF 指令。VPRF、XML、导入兼容性及实际成片均待验证。
-- `gen_og57.py` 在原厂 sysroot 重新生成表。`PILOT_OG_UNIFIED=1 PILOT_OG57_LAB=1 PILOT_OG57_HS_LAB=1 PILOT_OG57_LCD_LAB=1 PILOT_OG_HS100_LAB=1 PILOT_OG_HS200_LAB=1 PILOT_OG_INTENT_LAB=1`；构建入口 `pilot/modules/videomodel/build.sh`。保留 4K 实验配置，不更新其它模块。
+- `gen_og57.py` 在原厂 sysroot 重新生成表。`PILOT_OG_UNIFIED=1 PILOT_OG57_LAB=1 PILOT_OG57_HS_LAB=1 PILOT_OG57_LCD_LAB=1 PILOT_OG_HS100_LAB=1 PILOT_OG_HS200_LAB=1 PILOT_OG_INTENT_LAB=1`；构建入口 `PILOT_MODEL=fx30 bash pilot/modules/video_modes/build.sh`。保留 4K 实验配置，不更新其它模块。
 - Host：默认与统一版、NTSC/PAL 编码/灰行、跨编码预置和失败回滚、全管线模拟进入/还原、S-I 写入失败、保护及原厂 bank 一致性。AArch64、GLIBC 2.17。未验证 FX30 真机录制。
 
 ## 试机与恢复

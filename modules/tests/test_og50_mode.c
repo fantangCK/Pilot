@@ -1,7 +1,7 @@
 #if !PILOT_OG_UNIFIED
 #define PILOT_OG50_LAB 1
 #endif
-#include "../videomodel/pilot_videomodel.c"
+#include "../video_modes/fx30/pilot_videomodel.c"
 #include <assert.h>
 int main(void) {
 #if PILOT_OG50_LAB

@@ -39,7 +39,7 @@ static uint8_t *mpr_image=mpr;
 #define munmap(p,n) ((void)(p))
 #define AV_STORE store
 #define memcpy(d,s,n) ((void)store(d,s,n))
-#include "../videomodel/pilot_videomodel.c"
+#include "../video_modes/fx30/pilot_videomodel.c"
 #undef memcpy
 static void seed_si(void){
     for(size_t i=0;i<REC_LEN(OG_SI_AV);i++) memcpy(image+OG_SI_AV[i].addr,OG_SI_AV[i].stock,OG_SI_AV[i].len);

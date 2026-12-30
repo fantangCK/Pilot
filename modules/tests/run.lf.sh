@@ -20,7 +20,7 @@ ui=../../modules/menu_ui
 cc -std=c11 -O2 -DPILOT_MODEL_FX30 -I"$ui/tests" -I"$ui" -I../../patch -I../../sdk "$ui/tests/test_navigation.c" -rdynamic -pthread -ldl -o "$tmp/navigation"
 "$tmp/navigation"
 if [[ $# -gt 0 ]]; then
-    python3 ../videomodel/gen_record_banks.py "$1" > "$tmp/record_banks.h"
-    diff -u --strip-trailing-cr ../videomodel/record_banks.h "$tmp/record_banks.h"
+    python3 ../video_modes/fx30/gen_record_banks.py "$1" > "$tmp/record_banks.h"
+    diff -u --strip-trailing-cr ../video_modes/fx30/record_banks.h "$tmp/record_banks.h"
     echo 'OK: stock FX30 6.01 descriptor tables'
 fi

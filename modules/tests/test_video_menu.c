@@ -1,7 +1,7 @@
-#include "../videomodel/pilot_videomodel.c"
+#include "../video_modes/fx30/pilot_videomodel.c"
 #include <assert.h>
 #ifndef PILOT_HS_PROFILE_LAB
-#include "../videomodel/hs_profile.inc"
+#include "../video_modes/fx30/hs_profile.inc"
 #endif
 static void test_hs(void) {
     unsigned char page[4096]={0};

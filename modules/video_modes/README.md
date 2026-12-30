@@ -68,3 +68,11 @@
 相机端容器高度修复、实机测试结果、构建方法与复现步骤见 [2K_OPENGATE_CONTAINER.md](2K_OPENGATE_CONTAINER.md)（英文）。该修复已在 ILCE-6700 实机上验证：XAVC S HD 的 23.976p、29.97p 与 59.94p 均写出正确的 `1920×1280` 容器，关闭 OpenGate 后的普通 HD 仍为 `1920×1080`。S-I HD、PAL 与 320M 本身尚未测试。
 
 相机内回放的画幅取决于当前选中的模式，与文件无关。处于 OpenGate 模式时，修正后的 2K 与 4K OpenGate 素材都正确显示 3:2；切到普通视频模式后，两者都会被压成 16:9。因此该修复没有引入回放退化，修正后的 2K 在两种模式下的表现都与 4K 一致。把内嵌 XML 与 sidecar XML 一并改成 1280／3:2 不改变任何一种模式下的结果，4K 的 XML 同样写着错误高度，所以回放画幅不由元数据决定。
+
+
+## Fork build targets
+
+- A6700 (default): `PILOT_MODEL=a6700 bash modules/video_modes/build.sh` uses the original Himpq/Pilot implementation and `module.json` (MIT). Output: `pilot_video_modes.so`.
+- FX30 6.01: `PILOT_MODEL=fx30 PILOT_FX30_SYSROOT=/path/to/rootfs bash modules/video_modes/build.sh` uses `fx30/` and `module_fx30.json`. Keep `pilot_videomodel.so`, MenuUI and Playback together. The SD build selects FX30 explicitly. Never load both binaries.
+
+The FX30 implementation retains the repository GPL-3.0-only terms (see [LICENSE](fx30/LICENSE)), separate from the upstream MIT code. Credits: [Himpq and Pilot contributors](https://github.com/Himpq/Pilot), [NOTICE](../../NOTICE.md).
