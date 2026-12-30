@@ -78,7 +78,9 @@ typedef unsigned int (*pilot_osal_msg_size_fn)(void *message);
 static pilot_osal_rcv_fn g_sm_orig_rcv;
 static pilot_osal_msg_size_fn g_sm_msg_size;
 static uintptr_t g_sm_got_addr;
+#if !defined(PILOT_MODEL_FX30)
 static int g_sm_got_prot;
+#endif
 static int g_sm_hooked;
 static unsigned int g_sm_down_hold_count;
 static int g_sm_triggered;
@@ -648,7 +650,7 @@ static int pilot_fuse_begin(const char *fuse_path,
     if (n > 0) {
         char st[16] = {0};
         unsigned long long prev_fp = 0;
-        if (sscanf(prev, "%15s %16llx", st, &prev_fp) == 2 &&
+        if (pilot_scan(prev, "%15s %16llx", st, &prev_fp) == 2 &&
             (uint64_t)prev_fp == fp &&
             (strcmp(st, "RUNNING") == 0 || strcmp(st, "TRIPPED") == 0)) {
             if (strcmp(st, "RUNNING") == 0)
@@ -737,7 +739,36 @@ static void pilot_run_early_debug(void)
 }
 #endif
 
+#if defined(PILOT_MODEL_FX30) && PILOT_HAS_SAFE_MODE_KEY && PILOT_HAS_FSYS_MOUNT_HOOK
+/* Both FX30 slots share a writable page outside GNU_RELRO. Check the
+ * executable and writable ranges before inspecting either call site. */
+static int fx30_find_appfw(struct dl_phdr_info *info, size_t size, void *opaque)
+{
+    (void)size;
+    const char *name = info->dlpi_name;
+    if (!name) return 0;
+    const char *slash = strrchr(name, '/');
+    if (strcmp(slash ? slash + 1 : name, "appFw.so")) return 0;
+    int code = 0, slots = 0;
+    for (ElfW(Half) i = 0; i < info->dlpi_phnum; ++i) {
+        const ElfW(Phdr) *ph = &info->dlpi_phdr[i];
+        uintptr_t lo = ph->p_vaddr, hi = lo + ph->p_memsz;
+        if (ph->p_type == PT_GNU_RELRO && lo < PILOT_FSYS_MOUNT_GOT_OFF + 8 &&
+            hi > PILOT_SM_RECEIVE_GOT_OFF) return 0;
+        if (ph->p_type != PT_LOAD) continue;
+        if (ph->p_flags == (PF_R | PF_X) && lo <= PILOT_SM_RECEIVE_CALL_OFF &&
+            hi >= PILOT_FSYS_MOUNT_CALL_OFF + 4) code = 1;
+        if (ph->p_flags == (PF_R | PF_W) && lo <= PILOT_SM_RECEIVE_GOT_OFF &&
+            hi >= PILOT_FSYS_MOUNT_GOT_OFF + 8) slots = 1;
+    }
+    if (!code || !slots) return 0;
+    *(uintptr_t *)opaque = info->dlpi_addr;
+    return 1;
+}
+#endif
+
 #if PILOT_HAS_SAFE_MODE_KEY
+#if !defined(PILOT_MODEL_FX30)
 struct pilot_sm_appfw {
     uintptr_t base;
     uintptr_t got_addr;
@@ -773,6 +804,7 @@ static int pilot_sm_find_appfw_cb(struct dl_phdr_info *info,
     }
     return 0;
 }
+#endif
 
 static int pilot_safe_mode_rcv_hook(unsigned int queue,
                                     void **message,
@@ -796,10 +828,16 @@ static int pilot_safe_mode_rcv_hook(unsigned int queue,
 
 static void pilot_safe_mode_install(void)
 {
+#if defined(PILOT_MODEL_FX30)
+    struct { uintptr_t base, got_addr; } info = {0};
+    if (!dl_iterate_phdr(fx30_find_appfw, &info.base)) return;
+    info.got_addr = info.base + PILOT_SM_RECEIVE_GOT_OFF;
+#else
     struct pilot_sm_appfw info;
     memset(&info, 0, sizeof(info));
     (void)dl_iterate_phdr(pilot_sm_find_appfw_cb, &info);
     if (!info.found) return;
+#endif
 
     static const uint32_t expected_call[] = PILOT_SM_RECEIVE_SIGNATURE;
     if (memcmp((const void *)(info.base + PILOT_SM_RECEIVE_CALL_OFF),
@@ -816,6 +854,13 @@ static void pilot_safe_mode_install(void)
     memcpy(&g_sm_orig_rcv, &sym_rcv, sizeof(g_sm_orig_rcv));
     memcpy(&g_sm_msg_size, &sym_sz, sizeof(g_sm_msg_size));
 
+#if defined(PILOT_MODEL_FX30)
+    /* Refuse foreign hooks and unresolved lazy bindings. */
+    uintptr_t expected = (uintptr_t)g_sm_orig_rcv;
+    if (!__atomic_compare_exchange_n((uintptr_t *)info.got_addr, &expected,
+                                     (uintptr_t)&pilot_safe_mode_rcv_hook, 0,
+                                     __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return;
+#else
     long page_size = sysconf(_SC_PAGESIZE);
     if (page_size <= 0) return;
     uintptr_t page_start = info.got_addr & ~((uintptr_t)page_size - 1u);
@@ -828,9 +873,12 @@ static void pilot_safe_mode_install(void)
     __builtin___clear_cache((char *)info.got_addr,
                             (char *)(info.got_addr + sizeof(hook_ptr)));
     (void)mprotect((void *)page_start, (size_t)page_size, info.got_prot);
+#endif
 
     g_sm_got_addr = info.got_addr;
+#if !defined(PILOT_MODEL_FX30)
     g_sm_got_prot = info.got_prot;
+#endif
     __atomic_store_n(&g_sm_hooked, 1, __ATOMIC_RELEASE);
 }
 
@@ -841,21 +889,25 @@ static void pilot_safe_mode_unhook(void)
     if (!g_sm_got_addr || !g_sm_orig_rcv)
         return;
 
+#if !defined(PILOT_MODEL_FX30)
     long page_size = sysconf(_SC_PAGESIZE);
     if (page_size <= 0) return;
     uintptr_t page_start = g_sm_got_addr & ~((uintptr_t)page_size - 1u);
     if (mprotect((void *)page_start, (size_t)page_size,
                  g_sm_got_prot | PROT_WRITE) != 0)
         return;
+#endif
 
     uintptr_t expected = (uintptr_t)&pilot_safe_mode_rcv_hook;
     uintptr_t orig = (uintptr_t)g_sm_orig_rcv;
     (void)__atomic_compare_exchange_n((uintptr_t *)g_sm_got_addr, &expected,
                                       orig, 0, __ATOMIC_ACQ_REL,
                                       __ATOMIC_ACQUIRE);
+#if !defined(PILOT_MODEL_FX30)
     __builtin___clear_cache((char *)g_sm_got_addr,
                             (char *)(g_sm_got_addr + sizeof(orig)));
     (void)mprotect((void *)page_start, (size_t)page_size, g_sm_got_prot);
+#endif
 }
 
 static int pilot_safe_mode_check_and_unhook(void)
@@ -880,6 +932,7 @@ static int pilot_safe_mode_check_and_unhook(void) { return 0; }
 #endif
 
 #if PILOT_HAS_FSYS_MOUNT_HOOK
+#if !defined(PILOT_MODEL_FX30)
 struct pilot_fm_appfw {
     uintptr_t base;
     uintptr_t got_addr;
@@ -915,6 +968,7 @@ static int pilot_fm_find_appfw_cb(struct dl_phdr_info *info,
     }
     return 0;
 }
+#endif
 
 static int pilot_fsys_mount_hook(const char *dev_path, uint32_t flags,
                                  void *out_drive, uint32_t *out_err)
@@ -941,10 +995,16 @@ static int pilot_fsys_mount_hook(const char *dev_path, uint32_t flags,
 
 static void pilot_fsys_mount_hook_install(void)
 {
+#if defined(PILOT_MODEL_FX30)
+    struct { uintptr_t base, got_addr; } info = {0};
+    if (!dl_iterate_phdr(fx30_find_appfw, &info.base)) return;
+    info.got_addr = info.base + PILOT_FSYS_MOUNT_GOT_OFF;
+#else
     struct pilot_fm_appfw info;
     memset(&info, 0, sizeof(info));
     (void)dl_iterate_phdr(pilot_fm_find_appfw_cb, &info);
     if (!info.found) return;
+#endif
 
     uint32_t insn = 0;
     memcpy(&insn, (const void *)(info.base + PILOT_FSYS_MOUNT_CALL_OFF),
@@ -964,6 +1024,13 @@ static void pilot_fsys_mount_hook_install(void)
 
     memcpy(&g_fm_orig_mount, &sym_mount, sizeof(g_fm_orig_mount));
 
+#if defined(PILOT_MODEL_FX30)
+    /* Refuse foreign hooks and unresolved lazy bindings. */
+    uintptr_t expected = (uintptr_t)g_fm_orig_mount;
+    if (!__atomic_compare_exchange_n((uintptr_t *)info.got_addr, &expected,
+                                     (uintptr_t)&pilot_fsys_mount_hook, 0,
+                                     __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return;
+#else
     long page_size = sysconf(_SC_PAGESIZE);
     if (page_size <= 0) return;
     uintptr_t page_start = info.got_addr & ~((uintptr_t)page_size - 1u);
@@ -976,6 +1043,7 @@ static void pilot_fsys_mount_hook_install(void)
     __builtin___clear_cache((char *)info.got_addr,
                             (char *)(info.got_addr + sizeof(hook_ptr)));
     (void)mprotect((void *)page_start, (size_t)page_size, info.got_prot);
+#endif
 
     __atomic_store_n(&g_fm_hooked, 1, __ATOMIC_RELEASE);
 }

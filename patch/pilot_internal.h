@@ -14,6 +14,15 @@
 #include <stdint.h>
 #include <sys/types.h>
 
+/* Modern glibc cross headers redirect sscanf to __isoc23_sscanf, absent
+ * on FX30. Fuse and manifest formats only require the C99 scanner. */
+#if defined(PILOT_MODEL_FX30) && defined(__GLIBC__)
+extern int pilot_scan(const char *, const char *, ...)
+    __asm__("__isoc99_sscanf") __attribute__((format(scanf, 2, 3)));
+#else
+#define pilot_scan sscanf
+#endif
+
 #define PILOT_MODULE_CATALOG_MAX 64u
 #define PILOT_MODULE_ACTIVE_MAX 32u
 #define PILOT_MODULE_MAX_COUNT PILOT_MODULE_ACTIVE_MAX
