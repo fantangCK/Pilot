@@ -139,3 +139,53 @@ MediaCommon 内嵌设备名：`/nondev/rm1`、`/nondev/rm2`、`/nondev/rm3`（�
 以及 A7M4 式设计（hook rm_open/rm_mount 把选定槽后端重定向到 USB SSD，不改媒体属性）在 FX30
 是否可行——该设计不动 media_index 分类，天然绕开 §9.2 的 index=3 丢弃门，是当前首选方向的
 核心理由。下一轮起点：解析 rm 设备表项 + getrmindex 逻辑，确定双槽各自的 rm 索引与现状占用。
+
+## 8. RM 代理移植设计骨架（2026-12-29，A7M4 逻辑提取 + FX30 实证对照）
+
+### 8.1 rm 索引映射（FX30 getrmindex 38fc4 全解码）
+
+`memcmp(path,"/nondev/rm",10)` 后取 +10 数字字符：**rm1→0、rm2→1、rm3→2、其余→3**。
+结合冷启动证据：**物理卡槽1 = rm3 = idx2；物理卡槽2 = rm2 = idx1；rm1/idx0 不分配给物理槽，身份待查**。
+与 A7M4 `usb_cmn_dev_rm_idx` 的有效域 0..2/无效 3 完全一致——索引语义可直接继承。
+
+### 8.2 设备表结构（已证）
+
+32 字节表项：+0 名指针、+24 open 函数。真实表 75 项中：ent63-66 `/dev/sda..sdd` → scsi_open；
+ent72/73/74 `/nondev/rm1/2/3` → **rm_open 三槽共享**。ent28 `/dev/satassd` 存在且库内有完整
+sata_open/mount/reject 驱动组——FX30 无 SATA 硬件，判为索尼跨机型套件残留，仅备查。
+
+### 8.3 A7M4 hook 核心逻辑（移植蓝本）
+
+**rm_mount hook**：root+0x68→rdevinfo、rdevinfo+8→dev_name；命中自有槽则
+root+0x244=rm_idx、root+0x78=SSD 路径、root+0x248/0x270/0x278 安装 unmount/setmediapower/
+checkmediaexist，**完全不碰硬件直接返回 OK**。
+
+**rm_open hook**：dev+0x80→rootdevctrl、root+0x244→rm_idx；自有槽则 dev+0x70=路径、
+`open64(path, O_RDWR|O_DIRECT|O_CLOEXEC)` fd→dev+0x98；填 dev+0xa0 媒体信息块（0xe8 字节，
+伪造 CFexpress-A(idx2)/SDXC-V90(idx1) 身份）后安装全套 vtable hook。
+**FX30 未证字段**：rootdevctrl 的 +0x68/+0x78/+0x244/+0x248/+0x270/+0x278 与 dev 的
++0x70/+0x80/+0x98/+0xa0 布局——实现前必须在 FX30 rm_mount/rm_open 反汇编中逐点核对。
+
+### 8.4 vtable 安装清单（FX30 修正版——已证偏移，禁止照搬 A7M4）
+
+| 安装项 | FX30 偏移 | 备注 |
+|---|---|---|
+| max_io_bytes=16MiB | +0x6c4 | ✅ 布局一致 |
+| release | +0x6d8 | ✅ 一致（rm_open 3bb60 安装佐证） |
+| updatestatus | +0x6e8 | ✅ 一致（间接佐证） |
+| readv/writev/flush | +0x6f8/0x708/0x718 | ✅ 一致 |
+| **suspend** | **+0x778** | ⚠️ FX30 专有（分发+安装双侧实证；A7M4 为 0x750） |
+| **pg_ctl 实现** | **+0x768** | ⚠️ FX30 专有（A7M4 为 0x770） |
+| discard | +0x798 | ✅ 一致 |
+| areadv/awritev/aflush | +0x7b8/0x7c8/0x7d8 | ✅ 一致（async 可用时安装） |
+| **setpgtype** | **+0x7e8** | ⚠️ FX30 专有（A7M4 为 0x7f0） |
+| +0x770 驱动私有 pg_ctl | A7M4 置 0 | FX30 语义待核——default_pg_ctl 入口查其非空，scsi_open 也安装此位 |
+
+dev+0x678=8、+0x67c(pgMode)=0 按 A7M4；FX30 的 0x678 语义未核。
+
+### 8.5 伪造身份块（dev+0xa0，0xe8 字节）
+
+A7M4 值表已提取（+0x00=0x60、+0x04 只读标志、+0x10/0x18 扇区参数、+0x28 速率上限、
++0x4c/+0x50/+0x94 设备类型：idx2=CFexpress-A(0x8701/0xf0/0x09)、idx1=SDXC-V90(0x8202/0xf0/0x07)）。
+**FX30 布局未证**——需在 FX30 nvme_open/sd 路径对照这些信息字段是否同布局；
+FX30 是否区分 CFexpress（FX3x 双槽均为 CFexpress-A/SD 复合）决定身份值的适用性。
