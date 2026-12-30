@@ -17,8 +17,23 @@ static PilotStatus dummy_read(uintptr_t a,void *p,size_t len)
     return PILOT_STATUS_INVALID_ARGUMENT;
 }
 
+static PilotStatus capture_report(const char *msg)
+{
+    assert(strstr(msg,"passes=2 ms=500/1200/-1 sectors=104/104/0 poll_max_ms=600 result=Poll gap 2/3"));
+    return PILOT_STATUS_OK;
+}
+
 int main(void)
 {
+    /* 600 ms observation + 1200 ms read used to trip the single 1500 ms guard. */
+    assert(lan_interval(100,700,1500) && lan_interval(700,1900,2000));
+    assert(lan_interval(1900,3400,1500) && !lan_interval(1900,3401,1500));
+    assert(!lan_interval(700,2701,2000) && !lan_interval(700,699,2000));
+    assert(!lan_interval(-1,0,1500));
+    static const PilotLogApi logger={.print=capture_report};
+    lan_api.log=&logger;lan_api.feature_flags=PILOT_FEATURE_LOG;
+    timing=(LanTiming){.ms={500,1200,-1},.sectors={104,104,0},.max_poll=600,.completed=2};
+    lan_report("Poll gap 2/3");
     LanView v=stock_ssd();
     assert(strcmp(lan_gate(&v),"ready"));
     v.storage=(HostStorageView){.base=0x10000,.object=0x20000,.state=HS_VALID};

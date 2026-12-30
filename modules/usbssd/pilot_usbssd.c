@@ -58,7 +58,7 @@ __attribute__((visibility("default"))) PilotStatus pilot_module_init(const Pilot
     usb_ap_reader=api->memory_read;
 #if PILOT_USBSSD_LAN_RO
     lan_api=(PilotApi){.abi_version=api->abi_version,.struct_size=sizeof lan_api,
-                       .feature_flags=api->feature_flags,.memory_read=api->memory_read};
+                       .feature_flags=api->feature_flags,.memory_read=api->memory_read,.log=api->log};
 #endif
     return pilot_ui_register_options("pilot_usbssd.so", usbssd_options,
                                      sizeof usbssd_options / sizeof usbssd_options[0]);

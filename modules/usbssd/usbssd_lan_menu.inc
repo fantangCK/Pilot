@@ -24,6 +24,44 @@ static int lan_pass_due(unsigned completed,long long elapsed)
     return elapsed>=due;
 }
 
+/* Worker-only. Emit one summary after all disk handles have been closed,
+ * never charge framework logging time to a read or observation. */
+typedef struct {
+    long long ms[3],max_poll;
+    unsigned sectors[3],completed;
+} LanTiming;
+static LanTiming timing;
+
+static int lan_interval(long long from,long long to,long long limit)
+{
+    return from>=0 && to>=from && to-from<=limit;
+}
+
+static const char *lan_timed_read(unsigned i,const LanView *v,long long end)
+{
+    long long begin=tick();
+    if (begin<0 || begin>=end) return "expired";
+    reset_lan_pass();
+    const char *result=read_once(&lan_api,v,end);
+    long long finish=tick();
+    timing.ms[i]=finish-begin;
+    timing.sectors[i]=sectors_read;
+    if (strcmp(result,"exfat_ok")) return result;
+    if (!lan_interval(begin,finish,2000) || finish>=end) return "expired";
+    timing.completed=i+1;
+    return result;
+}
+
+static void lan_report(const char *result)
+{
+    if (!(lan_api.feature_flags&PILOT_FEATURE_LOG) || !lan_api.log || !lan_api.log->print) return;
+    char text[224];
+    snprintf(text,sizeof text,"USBSSD_RO v064 passes=%u ms=%lld/%lld/%lld sectors=%u/%u/%u poll_max_ms=%lld result=%s",
+             timing.completed,timing.ms[0],timing.ms[1],timing.ms[2],timing.sectors[0],
+             timing.sectors[1],timing.sectors[2],timing.max_poll,result);
+    (void)lan_api.log->print(text);
+}
+
 static const char *lan_hold(const LanView *first)
 {
     long long start=tick(),last=start;
@@ -38,17 +76,19 @@ static const char *lan_hold(const LanView *first)
         if (!host_present()) return "Read OK; Host ended";
         if (!sample(&lan_api,&v) || !lan_continuous(first,&v)) return "Read OK; state lost";
         long long now=tick();
-        if (now<last || now-last>1500) return "Read OK; clock gap";
+        if (now-last>timing.max_poll) timing.max_poll=now-last;
+        if (!lan_interval(last,now,1500)) return completed==1 ? "Poll gap 1/3" : "Poll gap 2/3";
         int due=lan_pass_due(completed,now-start);
         if (due<0) return "Read OK; late check";
         if (due) {
             atomic_store(&lan_progress,completed==1 ? "Reading 2/3" : "Reading 3/3");
-            reset_lan_pass();
-            const char *result=read_once(&lan_api,&v,now+2000);
+            const char *result=lan_timed_read(completed,&v,now+2000);
             if (strcmp(result,"exfat_ok")) return lan_result(result);
             if (read_crc!=crc || sectors_read!=count) return "Metadata changed";
-            now=tick();
-            if (now<start || now-last>1500) return "Read OK; clock gap";
+            /* Anchor the next poll to completion, not the previous poll. */
+            long long finish=tick();
+            if (!lan_interval(now,finish,2000)) return "Read time gap";
+            now=finish;
             if (++completed==3) return "60s 3x exFAT OK";
             atomic_store(&lan_progress,"Read 2/3; wait 60s");
         }
@@ -68,7 +108,6 @@ static const char *lan_run(void)
     long long start=tick();
     if (start<0) return "No clock";
     LanWindow w={.start=start,.last=start,.entered=-1};
-    reset_lan_pass();
     atomic_store(&lan_progress,"Start LAN; hold 85s");
     for (;;) {
         int role=usbctl_extcon_state(NULL,0);
@@ -77,7 +116,7 @@ static const char *lan_run(void)
         if (decision) {
             if (strcmp(decision,"read")) return decision;
             atomic_store(&lan_progress,"Reading PS1008");
-            const char *result=read_once(&lan_api,&v,w.entered+15000);
+            const char *result=lan_timed_read(0,&v,w.entered+15000);
             return !strcmp(result,"exfat_ok") ? lan_hold(&v) : lan_result(result);
         }
         if (w.entered>=0) atomic_store(&lan_progress,"Host: Checking");
@@ -88,7 +127,9 @@ static const char *lan_run(void)
 static void *lan_worker(void *unused)
 {
     (void)unused;
+    timing=(LanTiming){.ms={-1,-1,-1}};
     lan_pending=lan_run();
+    lan_report(lan_pending);
     atomic_store(&lan_progress,NULL);
     atomic_flag_clear(&g_busy);
     return NULL;
