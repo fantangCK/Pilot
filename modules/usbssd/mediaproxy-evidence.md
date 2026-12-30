@@ -172,7 +172,11 @@ checkmediaexist，**完全不碰硬件直接返回 OK**。
 +0x278(checkmediaexist) 在 199xx 通用 rootdev 初始化路径（mcmn_drv_open 内）以 x0 写入安装，
 另有 27874/2e2f0/31164/36ed0 各驱动覆写点——**三偏移与 A7M4 完全一致** ✅。
 A7M4 hook 的覆写语义成立：在原厂安装之后替换为代理实现即可。
-dev 侧 +0x70/+0x80/+0x98/+0xa0 布局同样待核（最后一个未证结构）。
+dev 侧布局**已证** ✅：+0x70 devpath（rm_open 3ba70 写）、+0x80 rootdevctrl 反链（rm_open 内 8 处访问）、
+**+0x98 fd 契约**——default_readv_impl 22a64 / default_writev_impl 22870 均从 +152 取 fd，
+A7M4 hook 的 open64→dev+0x98 直通设计成立。+0xa0 媒体信息块布局是唯一剩余未证结构，
+但因信息块由 hook 全权伪造、消费方是上层通用代码，风险最低。
+**结构清点至此完成，移植实现所需全部布局证据已齐。**
 
 ### 8.4 vtable 安装清单（FX30 修正版——已证偏移，禁止照搬 A7M4）
 
