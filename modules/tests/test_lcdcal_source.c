@@ -1,15 +1,70 @@
 // SPDX-License-Identifier: GPL-3.0-only
 /* CP source simulator. Optional argv[1] supplies actual code/table bytes. */
-#ifdef PILOT_LCDCAL_LIVE_LAB
-#define _GNU_SOURCE
-static long long fake_time;
-static void advance(int);
-#define LIVE_NOW() fake_time
-#define LIVE_SLEEP(ms) advance(ms)
-#endif
 #include <assert.h>
 #include <stdio.h>
-#include "../lcdcal/pilot_lcdcal.c"
+#include "pilot_ui.h"
+#include "../lcdcal/transform.h"
+#include "../lcdcal/source.h"
+#include "../precapture/movie_input.h"
+static PilotUiOption scope[5];
+enum { PRESENT=1 };
+typedef struct { int state,edit[PARAMS]; } Profile;
+static PilotApi observer;
+static LcdReadCp cp_reader;
+static void clear_check(const char *message)
+{
+    scope[1].action_text=message;
+    for(int i=2;i<=4;i++) scope[i].action_text="--";
+}
+static int lcd_standby(uintptr_t base)
+{
+    if(fx_movie_input_read(&observer,base,NULL)!=FX_MOVIE_STANDBY) return 0;
+    /* Reject HDMI and forced output. These model hints cannot prove privacy. */
+    static const struct { uint32_t desc,id,cell,expected; } fields[]={
+        {0x4a4e870,0x2e4,0x82310e0,0}, {0x4a5d4d8,0xd22,0x8347764,1},
+        {0x4a63130,0x1056,0x8369880,0}
+    };
+    for(size_t i=0;i<sizeof fields/sizeof *fields;i++) {
+        uint64_t desc[5]; uint32_t value;
+        if(observer.memory_read(base+fields[i].desc,desc,sizeof desc) || desc[0]!=fields[i].id ||
+           desc[3]!=fields[i].cell-0x8220540 || desc[4]!=4 ||
+           observer.memory_read(base+fields[i].cell,&value,sizeof value) || value!=fields[i].expected) return 0;
+    }
+    return 1;
+}
+typedef struct { int m0,m1,c0,c1,changed; } Simulation;
+static int simulate(const Calibration *src,const int *params,Simulation *out)
+{
+    Calibration dst;
+    if(!lcd_convert(src,params,&dst)) return 0;
+    int changed=0;
+    for(int i=0;i<9;i++) changed+=src->matrix[i]!=dst.matrix[i];
+    for(int c=0;c<3;c++) for(int i=0;i<49;i++) changed+=src->curve[c][i]!=dst.curve[c][i];
+    *out=(Simulation){coefficient(src->matrix[0]),coefficient(dst.matrix[0]),
+                      src->curve[0][24],dst.curve[0][24],changed};
+    return 1;
+}
+static void display_simulation(const Simulation *s)
+{
+    static char matrix[24],mid[24],changes[24];
+    snprintf(matrix,sizeof matrix,"%d -> %d",s->m0,s->m1);
+    snprintf(mid,sizeof mid,"%d -> %d",s->c0,s->c1);
+    snprintf(changes,sizeof changes,"%d / 156",s->changed);
+    scope[1].action_text="Simulated only";
+    scope[2].action_text=matrix; scope[3].action_text=mid; scope[4].action_text=changes;
+}
+static void check_source(const Profile *p,uintptr_t base)
+{
+    Calibration src;
+    Simulation s;
+    if(!cp_reader || !observer.memory_read) { clear_check("No reader"); return; }
+    if(!p->state) { clear_check("Invalid profile"); return; }
+    if(!lcd_standby(base)) { clear_check("Check STBY/LCD"); return; }
+    if(!lcd_read_source(cp_reader,&src) || !lcd_standby(base)) { clear_check("Source rejected"); return; }
+    if(!simulate(&src,p->edit,&s)) { clear_check("Invalid tuning"); return; }
+    display_simulation(&s);
+}
+
 
 static FILE *image;
 static unsigned reads,fail,alter;
@@ -45,9 +100,6 @@ static PilotStatus sample(uint64_t addr,void *out,size_t n)
 /* Read-only API fixture for a stable AP and transitions during the sample. */
 #define BASE ((uintptr_t)0x10000000)
 static unsigned hdmi,rec,passes,drop;
-#ifdef PILOT_LCDCAL_LIVE_LAB
-static uint32_t bad_field,top_id,top_copy,corrupt_ap,view_mode=2;
-#endif
 static PilotStatus ap_read(uintptr_t addr,void *out,size_t n)
 {
     uint32_t off=addr-BASE;
@@ -77,34 +129,6 @@ static PilotStatus ap_read(uintptr_t addr,void *out,size_t n)
             assert(n==4); memcpy(out,&value,n); return PILOT_STATUS_OK;
         }
     }
-#ifdef PILOT_LCDCAL_LIVE_LAB
-    if(off==0x4a628e8) {
-        uint64_t words[]={0x10000101bull,1,0,0x148f70,4};
-        assert(n==sizeof words); memcpy(out,words,n); return PILOT_STATUS_OK;
-    }
-    if(off==0x83694b0) {
-        uint32_t pair[]={top_id,top_copy};
-        assert(n==sizeof pair); memcpy(out,pair,n); return PILOT_STATUS_OK;
-    }
-    for(unsigned i=0;i<sizeof live_code/sizeof *live_code;i++) if(off==live_code[i].va) {
-        assert(n==sizeof live_code[i].words); memcpy(out,live_code[i].words,n);
-        if(corrupt_ap) *(uint8_t *)out^=1;
-        return PILOT_STATUS_OK;
-    }
-    for(unsigned i=0;i<sizeof live_fields/sizeof *live_fields;i++) {
-        if(off==live_fields[i].desc && off) {
-            uint64_t words[]={live_fields[i].id|((uint64_t)live_fields[i].kind<<32),0,0,live_fields[i].cell-0x8220540,live_fields[i].size};
-            assert(n==sizeof words); memcpy(out,words,n); return PILOT_STATUS_OK;
-        }
-        if(off==live_fields[i].cell) {
-            uint32_t value=view_mode==4?live_fields[i].photo:live_fields[i].value;
-            if(off==0x822ad98) value=view_mode;
-            assert(n==live_fields[i].size); memcpy(out,&value,n);
-            if(off==bad_field) *(uint8_t *)out^=1;
-            return PILOT_STATUS_OK;
-        }
-    }
-#endif
     assert(0); return PILOT_STATUS_RANGE;
 }
 static void simulate_menu(void)
@@ -123,9 +147,6 @@ static void simulate_menu(void)
     assert(reads && !strcmp(scope[1].action_text,"Source rejected") && !strcmp(scope[3].action_text,"--"));
     puts("OK: LCD dry run 512 -> 573, neutral 0/156; HDMI, REC and late output change vetoed");
 }
-#ifdef PILOT_LCDCAL_LIVE_LAB
-#include "lcdcal_live_fixture.inc"
-#endif
 int main(int argc,char **argv)
 {
     if(argc==2) { image=fopen(argv[1],"rb"); assert(image); }
@@ -150,9 +171,6 @@ int main(int argc,char **argv)
     flags[13]=0; raw[0x56+2*0x70+96]=1; assert(!lcd_read_source(sample,&actual));
     assert(!memcmp(&base,&actual,sizeof base));
     raw[0x56+2*0x70+96]=0; simulate_menu();
-#ifdef PILOT_LCDCAL_LIVE_LAB
-    test_live(base);
-#endif
     if(image) fclose(image);
     puts("OK: LCD CP source, aligned reads, signature, double snapshot, route and curve vetoes");
 }

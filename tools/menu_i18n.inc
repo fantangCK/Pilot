@@ -16,6 +16,7 @@ static const char *fx30_menu_text(const char *module, const char *value, int zh)
     }
     if (!strcmp(module,"pilot_lcdcal.so") || !strcmp(module,"pilot_canvas.so")) {
         static const struct { const char *en,*cn; } lcd[]={
+            {"Live View / Photo","取景 / 回放照片"},{"Color Chart","参考色卡"},
             {"Live View Calibration","实时取景校色"},{"Photo Calibration","照片回看校色"},
             {"Last Scene Sample","读取最近采样"},{"No sample","无有效采样"},{"Menu sample","菜单内采样"},
             {"Still 00","照片取景 00"},{"Movie 00","视频取景 00"},{"Photo 20","单张回看 20"},

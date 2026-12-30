@@ -65,37 +65,6 @@ static PilotStatus layout_read(const PilotFileApi *f,const char *path,void *dst,
     *length=strlen(layout_text); memcpy(dst,layout_text,*length);
     return PILOT_STATUS_OK;
 }
-#ifdef FX_LCD_TRACE
-static unsigned lcd_reads,lcd_menu,lcd_top[2],lcd_fail;
-static PilotStatus lcd_read(uintptr_t addr,void *out,size_t n) {
-    ++lcd_reads;
-    if(lcd_fail) return PILOT_STATUS_IO;
-    if(addr==g_appfw_base+0x82205e4 && n==4) memcpy(out,&lcd_menu,n);
-    else { assert(addr==g_appfw_base+0x83694b0 && n==8); memcpy(out,lcd_top,n); }
-    return PILOT_STATUS_OK;
-}
-static void lcd_pair(void) { fx_lcd_tick(&lcd_reads); fx_lcd_tick(&lcd_reads); }
-static void test_lcd_trace(void) {
-    static const PilotApi api={.memory_read=lcd_read};
-    g_api=&api; g_appfw_base=0x10000000; g_in_pilot_293=1;
-    lcd_menu=2; lcd_top[0]=lcd_top[1]=631; lcd_pair();
-    assert(!lcd_reads && pilot_fx30_lcd_menu_v1());
-    lcd_menu=lcd_top[0]=lcd_top[1]=0;
-    fx_lcd_tick(NULL); fx_lcd_tick(&lcd_reads); assert(pilot_fx30_lcd_menu_v1());
-    fx_lcd_tick(&lcd_reads); assert(!pilot_fx30_lcd_menu_v1() && g_in_pilot_293);
-    assert(pilot_fx30_lcd_updates_v1()==4);
-    lcd_top[1]=631; assert(pilot_fx30_lcd_menu_v1());
-    lcd_top[1]=0; assert(pilot_fx30_lcd_menu_v1());
-    lcd_pair(); lcd_menu=1; assert(pilot_fx30_lcd_menu_v1());
-    lcd_pair(); lcd_menu=0; lcd_fail=1; assert(pilot_fx30_lcd_menu_v1());
-    lcd_fail=0; lcd_pair(); assert(!pilot_fx30_lcd_menu_v1());
-    fx_lcd_enter_menu(); assert(pilot_fx30_lcd_menu_v1());
-    lcd_pair(); assert(!pilot_fx30_lcd_menu_v1());
-    g_api=NULL; g_appfw_base=0; assert(pilot_fx30_lcd_menu_v1());
-    g_in_pilot_293=0; assert(!pilot_fx30_lcd_menu_v1());
-    puts("OK: sticky Pilot, fresh LCD callbacks, torn top, playback and read failure");
-}
-#endif
 static int legacy_calls, buffered_calls;
 static PilotStatus legacy_log(const char *msg) {
     assert(!strcmp(msg,"boot")); ++legacy_calls; return PILOT_STATUS_OK;
@@ -113,9 +82,6 @@ static void test_log_compat(void) {
 }
 int main(int argc,char **argv) {
     test_log_compat();
-#ifdef FX_LCD_TRACE
-    test_lcd_trace();
-#endif
     char temp[32];
     assert(!pilot_fx30_temp_text_v1("UPM 38.5 C"));
     g_lv_ui_available=1;
@@ -534,6 +500,17 @@ int main(int argc,char **argv) {
     build_root_page(NULL);
     assert(resolve_page(&fx_pages[4])->component_count==3);
     PilotUiOption lcd={.label="Preview Status",.kind=PILOT_UI_OPT_ACTION,.action_text="Chart only"};
+    PilotUiOption pair[2]={{.label="Live View / Photo",.kind=PILOT_UI_OPT_SUBMENU},
+        {.label="Color Chart",.kind=PILOT_UI_OPT_SUBMENU,.action_text="Chart only"}};
+    assert(!pilot_ui_register_options_v1("pilot_canvas.so",pair,2));
+    build_root_page(NULL);
+    assert(resolve_page(&fx_pages[4])->component_count==4);
+    assert(fx_rows[4][0].target_page==&g_mod_opt_pages[10] && !strcmp(fx_rows[4][0].value,"Chart only"));
+    g_saved_root_item=PILOT_ITEM_ID_BASE+4;
+    assert(resolve_page(&g_mod_opt_pages[10])->component_count==2);
+    pair[0].label="取景 / 回放照片"; pair[1].label="参考色卡"; assert(fx_lcd_page(10));
+    pair[1].label="Other"; assert(!fx_lcd_page(10));
+    puts("OK: FX30 two-entry LCD editor and embedded chart status");
     PilotUiOption embedded[6]={{.label="Profile"},{.label="Reference Chart"},[5]=lcd};
     assert(!pilot_ui_register_options_v1("pilot_canvas.so",embedded,6));
     build_root_page(NULL);

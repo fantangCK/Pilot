@@ -83,7 +83,15 @@ static size_t fx_owner(const char *module)
 /* One logical layout row, two mutually exclusive package variants. */
 static int fx_canvas_has_lcdcal(const PilotModOptReg *reg)
 {
-    if(!reg || !reg->options || (reg->count!=6 && reg->count!=7)) return 0;
+    if(!reg || !reg->options) return 0;
+    if(reg->count==2) {
+        const PilotUiOption *p=reg->options;
+        return p[0].label && p[1].label && p[0].kind==PILOT_UI_OPT_SUBMENU && p[1].kind==PILOT_UI_OPT_SUBMENU &&
+            ((!strcmp(p[0].label,"Live View / Photo") && !strcmp(p[1].label,"Color Chart")) ||
+             (!strcmp(p[0].label,"取景 / 回放照片") && !strcmp(p[1].label,"参考色卡")) ||
+             (!strcmp(p[0].label,"Live-View / Foto") && !strcmp(p[1].label,"Referenzfarbkarte")));
+    }
+    if(reg->count!=6 && reg->count!=7) return 0;
     const PilotUiOption *o=reg->options;
     if(reg->count==6) return o[0].label && o[1].label && o[5].label &&
         !strcmp(o[0].label,"Profile") && !strcmp(o[1].label,"Reference Chart") && !strcmp(o[5].label,"Preview Status");
@@ -352,7 +360,7 @@ static const PilotUiPage *fx_build(void *user)
                     PilotUiOption *state=fx_find(&(FxRow){.module=module,.key=id==2?"Grid Status":"Preview Status"},owner);
                     if(!state && id==4 && fx_lcd_page(owner)) {
                         PilotModOptReg *reg=find_module_opt_reg(module);
-                        state=reg->options+(reg->count==7?3:5);
+                        state=reg->options+(reg->count==2?1:reg->count==7?3:5);
                     }
                     c->value=state && state->action_text ? fx30_menu_text(module,state->action_text,zh) : NULL;
                 } else c->value=owner<g_mod_count?(g_mod_enabled[owner]?ui_str()->toggle_on:ui_str()->toggle_off):NULL;

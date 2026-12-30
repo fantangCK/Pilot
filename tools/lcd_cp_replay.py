@@ -24,7 +24,7 @@ from cp_image import BASE, identity, sha
 
 TESTS = Path(__file__).resolve().parents[1] / 'modules/tests'
 SOURCE, REG = 0x1D69EE8, 0xF42A7000
-SP, PLAN, ROUTE, FILTER, END = 0x2008000, 0x2010000, 0x2010400, 0x2100000, 0x2100800
+SP, PLAN, ROUTE, FILTER, END = 0x2008000, 0x2010000, 0x2011800, 0x2100000, 0x2100800
 STAGE = SP + 0x14
 RW, RX = UC_PROT_READ | UC_PROT_WRITE, UC_PROT_READ | UC_PROT_EXEC
 
@@ -103,6 +103,17 @@ def expected_page(stock, target):
     return bytes(result)
 
 
+def readback_matches(page, target):
+    """Decode all 156 fields in the simulated FX30 register page independently."""
+    if len(page) != 4096 or len(target) != 312:
+        return False
+    matrix = [unpack_from('<H', page, 0x300 + (i ^ 1 if i < 8 else i)*2)[0] & 2047
+              for i in range(9)]
+    curves = [v & 2047 for offset in (0x400, 0x480, 0xc00)
+              for v in unpack_from('<49H', page, offset)]
+    return matrix + curves == [v & 2047 for v in unpack('<156H', target)]
+
+
 class Replay:
     def __init__(self, image, code, data, aux):
         info = identity(image)
@@ -119,7 +130,7 @@ class Replay:
         u.mem_map(FILTER, 4096, RX)
         u.mem_write(FILTER, code)
         u.mem_map(SP-4096, 8192, RW)
-        u.mem_map(PLAN, 4096, UC_PROT_READ)
+        u.mem_map(PLAN, 8192, UC_PROT_READ)
         u.mem_map(REG, 4096, RW)
         u.mem_write(REG, bytes([0xa5])*4096)
         for page in {(SOURCE+off) & ~4095 for off in (0x53e6, 0x54d4, 0x566b, 0x82ac)}:
@@ -141,7 +152,7 @@ class Replay:
         require(self.u.reg_read(UC_ARM_REG_PC) == end and self.u.reg_read(UC_ARM_REG_SP) == SP,
                 f'unexpected stop or stack imbalance from {start:#x}')
 
-    def dispatch(self, target=None, scene=1, output=1, hdmi=0, recording=0, private=1, epoch=2):
+    def dispatch(self, target=None, scene=1, output=1, hdmi=0, recording=0, private=1, epoch=2, seq=1, torn=False):
         u = self.u
         self.writes.clear()
         u.mem_write(SP, b'\xa5'*0x168)
@@ -153,14 +164,16 @@ class Replay:
         self.run(0x4fb2f6, 0x4fb30e)
         require(u.mem_read(STAGE, 338) == stage(self.data, self.aux), 'stock gather mismatch')
         if target is not None:
-            plan = pack('<3I', 1, 2, scene) + self.data + target + pack('<12H', *self.aux)
-            u.mem_write(PLAN, plan)
-            u.mem_write(ROUTE, pack('<10I', 1, epoch, scene, 0, output, 0, 1, private, hdmi, recording))
+            # Publish only a transform, never the expected output or source table.
+            slot = PLAN + 64 + (seq & 1)*2624
+            u.mem_write(slot, self.transform + pack('<I', seq - int(torn)))
+            u.mem_write(PLAN, pack('<I', seq))
+            u.mem_write(ROUTE, pack('<10I', seq, epoch, scene, 0, output, 0, 1, private, hdmi, recording))
             for reg, value in ((UC_ARM_REG_R0, STAGE), (UC_ARM_REG_R1, PLAN),
                                (UC_ARM_REG_R2, ROUTE), (UC_ARM_REG_LR, END | 1)):
                 u.reg_write(reg, value)
             self.run(FILTER, END)
-            accepted = (output == 1 and not hdmi and not recording and private == 1
+            accepted = (seq != 0 and not torn and output == 1 and not hdmi and not recording and private == 1
                         and epoch == 2 and scene in (1, 2))
             require(u.reg_read(UC_ARM_REG_R0) == int(accepted), 'route check failed')
             want = stage(target if accepted else self.data, self.aux)
@@ -236,8 +249,12 @@ def schedule_trial(image, cp, stock):
     print('Stock scheduler fragments: idle, inactive, pending 1 -> 0, 512 -> 573 -> 512; three unrelated calls stubbed')
 
 
-def replay(image, snapshot, params):
-    data, aux = baseline(snapshot)
+def replay(image, snapshot, params, saved=None):
+    if saved is None:
+        data, aux = baseline(snapshot)
+    else:
+        require(len(saved) == 341 and saved[:8] == b'FX30LV01', 'invalid archived LCD baseline')
+        data, aux = saved[8:320], unpack_from('<9H3B', saved, 320)
     prefix = ['wsl', '-d', 'Ubuntu', '--'] if os.name == 'nt' else []
     code = subprocess.check_output(prefix + ['bash', 'build-lcd-replay.sh'], cwd=TESTS)
     cp = Replay(image, code, data, aux)
@@ -248,6 +265,8 @@ def replay(image, snapshot, params):
         def convert(values):
             return subprocess.check_output([str(exe), '--fixture'], input=data+pack('<8b', *values))
         target = convert(params)
+        cp.transform = subprocess.check_output([str(exe), '--transform'], input=data+pack('<8b', *params))
+        require(len(cp.transform) == 2580, 'unexpected transform ABI')
         require(convert([0]*8) == data, 'neutral transform is not exact')
     stock = cp.dispatch()
     require(expected_page(stock, data) == stock, 'original output mismatch')
@@ -256,8 +275,15 @@ def replay(image, snapshot, params):
     require(cp.dispatch(target, output=0) == stock, 'output 0 modified register page')
     require(cp.dispatch(target, hdmi=1) == cp.dispatch(target, scene=3) == stock, 'unsafe route')
     for scene in (1, 2):
-        adjusted = cp.dispatch(target, scene)
+        require(cp.dispatch(target, scene, seq=0) == stock, 'disabled generation')
+        require(cp.dispatch(target, scene, seq=2, torn=True) == stock, 'torn slot')
+        adjusted = cp.dispatch(target, scene, seq=2)
         require(adjusted == expected_page(stock, target), 'register mismatch')
+        require(readback_matches(adjusted, target), 'receipt mismatch')
+        for offset in (0x300, 0x310, 0x400, 0x480, 0xc60):
+            damaged = bytearray(adjusted)
+            damaged[offset] ^= 1
+            require(not readback_matches(damaged, target), 'false positive receipt')
         require(cp.dispatch(target, scene) == adjusted, 'compounded transform')
         # Route loss must remove a *previously applied* correction on the
         # next stock dispatch, not just leave an already-neutral page alone.
@@ -266,7 +292,7 @@ def replay(image, snapshot, params):
             require(cp.dispatch(target, scene) == adjusted, 'lost valid correction')
         require(cp.dispatch() == stock, 'stock refresh did not restore every byte')
     changed = sum(a != b for a, b in zip(unpack('<156H', data), unpack('<156H', target)))
-    print('Offline CP replay only; input:', snapshot['ap_view']['candidate'] if snapshot else 'synthetic')
+    print('Offline CP replay only; input:', snapshot['ap_view']['candidate'] if snapshot else 'archived source' if saved else 'synthetic')
     print('Two simulated routes: matrix[0]', unpack_from('<H', data)[0], '->',
           unpack_from('<H', target)[0], '->', unpack_from('<H', data)[0],
           f'; changed {changed}/156; full 4096-byte mock register page restored')
@@ -276,7 +302,9 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('cp', type=Path)
     parser.add_argument('--analysis', type=Path, help='cross-check CP manifest, TSVs and SQLite call edges')
-    parser.add_argument('--snapshot', action='store_true', help='read lcd_read_sdb --view --curves JSON from stdin')
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument('--baseline', type=Path, help='archived FX30LV01 baseline (offline only)')
+    source.add_argument('--snapshot', action='store_true', help='read lcd_read_sdb --view --curves JSON from stdin')
     tuning = parser.add_mutually_exclusive_group()
     tuning.add_argument('--params', nargs=8, type=int, choices=range(-7, 8), default=[0,0,0,0,0,1,0,0])
     tuning.add_argument('--profile', type=Path, help='LCDCal v1 preset, instead of --params')
@@ -292,4 +320,5 @@ if __name__ == '__main__':
     image = args.cp.read_bytes()
     if args.analysis:
         verify_analysis(image, args.analysis)
-    replay(image, json.load(sys.stdin) if args.snapshot else None, args.params)
+    replay(image, json.load(sys.stdin) if args.snapshot else None, args.params,
+           args.baseline.read_bytes() if args.baseline else None)

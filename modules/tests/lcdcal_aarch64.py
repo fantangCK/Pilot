@@ -67,6 +67,9 @@ def simulate(path, image=None):
         result = 0
         if name == 'dlsym':
             result = stub(string(b))
+        elif name in ('pilot_ui_register_menu_v2', 'pilot_ui_register_menu_v1'):
+            assert string(a) == path.name and not rows and ptr(b+16) == 2
+            rows = ptr(b+8)
         elif name == 'pilot_ui_register_options_v1':
             assert string(a) == path.name and c == 7 and not rows
             rows = b
@@ -134,7 +137,11 @@ def simulate(path, image=None):
     if lab:
         lab.exercise(u, rows, ptr, string, call, select)
         assert not frames
-    chart, tune = (ptr(rows+56*i+16) for i in (3, 4))
+    if string(ptr(rows)) == 'Live View / Photo':
+        assert string(ptr(rows+56)) == 'Color Chart'
+        chart, tune = ptr(rows+56+16), ptr(ptr(rows+16)+16)
+    else:
+        chart, tune = (ptr(rows+56*i+16) for i in (3, 4))
     assert string(ptr(chart+6*56)) == 'Full Screen Chart'
     select(tune, 5, 13)  # Red +6
     select(chart, 2, 2)  # Split
@@ -159,6 +166,10 @@ def simulate(path, image=None):
 if __name__ == '__main__':
     root = Path(sys.argv[1])
     image = Path(sys.argv[2]).read_bytes() if len(sys.argv) > 2 else None
-    standalone = simulate(root/'standalone/pilot_lcdcal.so', image)
-    embedded = simulate(root/'embedded/pilot_canvas.so', image)
+    if (root/'pilot_lcdcal.so').exists():
+        standalone = simulate(root/'pilot_lcdcal.so')
+        embedded = simulate(root/'pilot_canvas.so')
+    else:
+        standalone = simulate(root/'standalone/pilot_lcdcal.so', image)
+        embedded = simulate(root/'embedded/pilot_canvas.so', image)
     assert standalone == embedded

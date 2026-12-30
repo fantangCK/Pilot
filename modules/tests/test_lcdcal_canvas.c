@@ -13,9 +13,9 @@ static PilotUiOption *lcd_rows;
 PilotStatus pilot_ui_register_options_v1(const char *name,PilotUiOption *o,size_t n)
 {
 #ifdef PILOT_LCDCAL_EMBED
-    assert(!strcmp(name,"pilot_canvas.so") && n==7);
+    assert(!strcmp(name,"pilot_canvas.so") && n==2);
 #else
-    assert(!strcmp(name,"pilot_lcdcal.so") && n==7);
+    assert(!strcmp(name,"pilot_lcdcal.so") && n==2);
 #endif
     lcd_rows=o;
     return PILOT_STATUS_OK;
@@ -44,9 +44,9 @@ int main(int argc,char **argv)
 #endif
     assert(lcd_rows && !pilot_canvas_is_active_v1());
     g_lv_ui_available=1;
-    PilotUiOption *chart=lcd_rows[3].sub_options;
+    PilotUiOption *chart=lcd_rows[1].sub_options;
     choose_lcd(chart+2,0); choose_lcd(chart,1);
-    PilotUiOption *status=lcd_rows[6].sub_options+6;
+    PilotUiOption *status=lcd_rows[0].sub_options+5;
     choose_lcd(status,1); assert(!strcmp(status->action_text,"Chart queued"));
     int lcd=0;
     assert(!pilot_canvas_attach_v2(&lcd,0));
@@ -60,15 +60,15 @@ int main(int argc,char **argv)
     assert(submit(slot->layer,&bad,1) && submit(slot->layer,&bad,FX_OPD_CAP+1));
     assert(slot->next.seq==seq);
     bad.x=0; assert(submit(0,&bad,1));
-    choose_lcd(lcd_rows[4].sub_options,14);
+    choose_lcd(lcd_rows[0].sub_options[0].sub_options,14);
     choose_lcd(chart+2,2);
     choose_lcd(status,1); assert(!strcmp(status->action_text,"Chart queued"));
     assert(!pilot_canvas_attach_v2(&lcd,0));
     assert(visible && shown==49);
     for(int i=0;i<24;i++) assert(!memcmp(slot->current.rect[1+2*i].rgba,patches[i],4));
     assert(memcmp(slot->current.rect[2].rgba,patches[0],4));
-    PilotUiOption *actions=lcd_rows[6].sub_options;
-    assert(lcd_rows[6].sub_count==7);
+    PilotUiOption *actions=lcd_rows[0].sub_options+1;
+    assert(lcd_rows[0].sub_count==6);
     choose_lcd(actions,1); pilot_canvas_attach_v2(&lcd,0);
     assert(visible && shown==50 && memcmp(slot->current.rect[1].rgba,patches[0],4));
     assert(slot->current.rect[28].x==175); /* +7 */
@@ -82,7 +82,7 @@ int main(int argc,char **argv)
     assert(visible && shown==50 && slot->layer==lease && binds==old_binds+1);
     assert(slot->current.rect[28].x==175 && memcmp(slot->current.rect[1].rgba,patches[0],4));
     assert(!dlsym(RTLD_DEFAULT,"pilot_fx30_lcd_nudge_v1"));
-    choose_lcd(lcd_rows[4].sub_options,13);
+    choose_lcd(lcd_rows[0].sub_options[0].sub_options,13);
     pilot_canvas_attach_v2(&lcd,0); assert(slot->current.rect[28].x==173);
     choose_lcd(chart+2,0); pilot_canvas_attach_v2(&lcd,0);
     for(int i=0;i<24;i++) assert(!memcmp(slot->current.rect[i+1].rgba,patches[i],4));

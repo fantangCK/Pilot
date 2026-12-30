@@ -51,11 +51,7 @@ case "$name" in
   *) echo "Unsupported module: $name" >&2; exit 2 ;;
 esac
 if [[ $name == lcdcal || ( $name == pilot_canvas && ${PILOT_LCDCAL_EMBED:-0} == 1 ) ]]; then
-  case ${PILOT_LCDCAL_LIVE_LAB:-0} in
-    0) ;;
-    1) flags+=(-DPILOT_LCDCAL_LIVE_LAB=1 -Wl,-z,nodelete); libs+=(-l:libpthread.so.0) ;;
-    *) echo 'PILOT_LCDCAL_LIVE_LAB must be 0 or 1' >&2; exit 2 ;;
-  esac
+  [[ ${PILOT_LCDCAL_LIVE_LAB:-0} == 0 ]] || { echo 'FX30 red trial retired' >&2; exit 2; }
 fi
 base=pilot_${name#pilot_}
 out=${2:-$root/$name/build/$base.so}

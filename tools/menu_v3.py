@@ -108,7 +108,7 @@ edit(a,"""    g_return_list_page = &g_pilot_root_page;
 # remains accessible from module management and the ungrouped Pilot root.
 edit('    if (g_opt_sub_depth == 0 && count < PILOT_LIST_ITEMS_MAX) {',
      '    if (g_opt_sub_depth == 0 && count < PILOT_LIST_ITEMS_MAX &&\n'
-     '        !(opt_cnt==7 && fx_saved_group()==4 && fx_lcd_page(mod_idx))) {')
+     '        !((opt_cnt==2 || opt_cnt==7) && fx_saved_group()==4 && fx_lcd_page(mod_idx))) {')
 anchor='            if (opts[k].kind == PILOT_UI_OPT_SUBMENU) {'
 edit(anchor+"""
                 g_mod_opt_comps[mod_idx][count] = (PilotUiComponent){
@@ -157,16 +157,7 @@ edit(rid, rid + '\n    if (pilot_cl_render_rid(sprite, rid)) return;')
 widget = p.parent / 'pilot_lv_text_widget.inc'
 w = widget.read_text()
 if os.environ.get('PILOT_LCDCAL_LIVE_LAB') == '1':
-    # Native LCD updates only. Never count a cached presenter, forced repaint or EVF.
-    update = '    g_orig_lv_lcd_update(presenter, flag);'
-    if w.count(update) != 1:
-        raise SystemExit('unexpected FX30 native LCD hook')
-    edit('static int g_in_pilot_293;', 'static _Atomic int g_in_pilot_293;')
-    if s.count('g_in_pilot_293 = 1;') != 2:
-        raise SystemExit('unexpected FX30 Pilot entry sites')
-    s = s.replace('g_in_pilot_293 = 1;', 'fx_lcd_enter_menu();')
-    diag = (local / 'lcd_trace.inc').read_text(encoding='utf8')
-    w = diag + '\n' + w.replace(update, update + "\n    fx_lcd_tick(presenter);")
+    raise SystemExit('FX30 red trial retired')
 call = '    g_orig_set_string_cstr(sprite, text);'
 if w.count(call) != 1:
     raise SystemExit('unexpected FX30 live-view text hook')

@@ -20,7 +20,7 @@ static LcdCpStage stage(const Calibration *v) {
 int main(int argc,char **argv) {
     Calibration base={.matrix={512,0,0,0,512,0,0,0,512}};
     for(int c=0;c<3;c++) for(int i=0;i<49;i++) base.curve[c][i]=1280*i/48;
-    if(argc==2 && !strcmp(argv[1],"--fixture")) {
+    if(argc==2 && (!strcmp(argv[1],"--fixture") || !strcmp(argv[1],"--transform"))) {
 #ifdef _WIN32
         _setmode(_fileno(stdin),_O_BINARY);
         _setmode(_fileno(stdout),_O_BINARY);
@@ -29,6 +29,11 @@ int main(int argc,char **argv) {
         if(fread(&base,1,sizeof base,stdin)!=sizeof base ||
            fread(values,1,sizeof values,stdin)!=sizeof values || getchar()!=EOF) return 2;
         for(int i=0;i<PARAMS;i++) params[i]=values[i];
+        if(!strcmp(argv[1],"--transform")) {
+            LcdTransform t;
+            if(!make_transform(params,&t)) return 3;
+            return fwrite(&t,1,sizeof t,stdout)!=sizeof t;
+        }
         if(!lcd_convert(&base,params,&target)) return 3;
         return fwrite(&target,1,sizeof target,stdout)!=sizeof target;
     }

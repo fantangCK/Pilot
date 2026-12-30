@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Shared by the desktop renderer and the FX30 Canvas reference chart.
 #pragma once
-#include "transform.h"
+#include "src/transform.h"
 static inline uint8_t lcd_channel(const LcdTransform *t,const uint8_t *src,int c)
 {
     int v=0;

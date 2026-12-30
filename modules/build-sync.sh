@@ -3,7 +3,7 @@
 # The output is flat because the camera loader resolves /pilot/*.so only.
 set -euo pipefail
 if [[ ${PILOT_LCDCAL_LIVE_LAB:-0} != 0 ]]; then
-    echo 'LCD live trials require an isolated module build, not build-sync.sh' >&2
+    echo 'FX30 red trial retired' >&2
     exit 2
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -151,7 +151,7 @@ if [[ ${PILOT_LCDCAL_LAB:-0} == 1 || ${PILOT_LCDCAL_EMBED:-0} == 1 ]]; then
     lcd_owner=pilot_lcdcal.so
     if [[ ${PILOT_LCDCAL_EMBED:-0} == 1 ]]; then lcd_owner=pilot_canvas.so; fi
     grep -aq 'pilot_fx30_canvas_rects_v1' "$lcd_owner"
-    grep -aq 'Reference Chart' "$lcd_owner"
+    grep -aq 'Color Chart' "$lcd_owner"
 fi
 if [[ ${PILOT_GRID_LAB:-0} == 1 ]]; then
     readelf -W --dyn-syms pilot_grid.so | grep 'GLOBAL .* pilot_grid_view_v1$' >/dev/null
@@ -223,7 +223,7 @@ Other Pilot features:
   pilot_fan.so       Still Fan On/Off (experimental)
   pilot_checks.so    read-only LCD and SDB checks
   Optional pilot_canvas.so + pilot_monitor.so: OPD only; requires FX30 Canvas and MenuUI
-  Optional pilot_lcdcal.so: Canvas reference chart and three presets. No panel writes.
+  Optional pilot_lcdcal.so: Canvas reference chart and config.txt draft. No panel writes.
   Optional pilot_grid.so + pilot_sigma_ui.so: LAB only; no unverified input or image viewport
   Optional pilot_precapture.so: photo and GOP rings; requires capture providers
   pilot_fwverify.so  firmware identity/guard

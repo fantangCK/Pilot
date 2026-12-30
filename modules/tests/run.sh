@@ -11,8 +11,6 @@ for name in opd_scope canvas_fx30 canvas_input menu_layout grid grid_module lcdc
     cc "${flags[@]}" "test_$name.c" -rdynamic -pthread -ldl -lm -o "$tmp/$name"
     "$tmp/$name"
 done
-cc "${flags[@]}" -DPILOT_LCDCAL_LIVE_LAB=1 test_lcdcal_source.c -rdynamic -pthread -ldl -lm -o "$tmp/lcd-live"
-"$tmp/lcd-live"
 if [[ ${PILOT_TEST_JPEG:-0} == 1 ]]; then python3 test_photo_interop.py "$tmp/photo"; fi
 cc "${flags[@]}" -shared -fPIC -fvisibility=hidden ../lcdcal/pilot_lcdcal.c -ldl -lm -o "$tmp/lcdcal.so"
 cc "${flags[@]}" test_lcdcal_canvas.c -rdynamic -pthread -ldl -lm -o "$tmp/lcdcal-canvas"
