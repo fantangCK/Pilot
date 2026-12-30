@@ -54,7 +54,7 @@ A7M4 移植清单对照表（分发侧 = 公开分发器反汇编提取的 `blr 
 | +0x750 | suspend | **+0x778**（suspend 1f07c `blr [x0,#1912]`；rm_open 3bb88 同址安装佐证） | **+0x28 ⚠️** |
 | +0x770 | pg_ctl | **+0x768**（pg_ctl 1c9f0 `blr [x0,#1896]`） | **-8 ⚠️** |
 | +0x798 | discard | +0x798（discard 分发器内提取） | 0 ✅ |
-| +0x7b8/+0x7c8/+0x7d8 | areadv/awritev/aflush | 未核（同法可核 areadv 1e914/awritev 公开分发器） | ⬜ |
+| +0x7b8/+0x7c8/+0x7d8 | areadv/awritev/aflush | +0x7b8/+0x7c8/+0x7d8（areadv 1eb58 / awritev 1e214 / aflush 1e400 提取） | 0 ✅ |
 | +0x7f0 | setpgtype | **+0x7e8**（setpgtype 1ed14 `blr [x0,#2024]`） | **-8 ⚠️** |
 
 **核心结论：低位槽（0x6c4..0x718、0x798）与 A7M4 完全一致，但 suspend/pg_ctl/setpgtype
