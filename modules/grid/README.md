@@ -2,6 +2,8 @@
 
 [中文](README.zh-CN.md) · English
 
+**Fork build targets:** `PILOT_MODEL=a6700|a7c2|fx30`. A6700 and A7C2 default to the upstream menu; set `PILOT_GRID_PROFILES=1` to opt into the extended G1 menu. FX30 always uses G1. The menus use separate config formats. Each build is model-tagged and requires a compatible MenuUI and Canvas host. A7C2 and the new profile builds are experimental; the hardware result below applies only to the original A6700 release.
+
 Applicable body: **Sony ILCE-6700 (firmware 2.00)**
 
 Status: **host-tested (109 checks green) · cross-compiled, `-Werror` clean, release verifier passing · verified on hardware (ILCE-6700 firmware 2.00)**

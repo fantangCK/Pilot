@@ -13,12 +13,11 @@
  * hands to pilot_canvas, so it is inert when pilot_canvas.so is absent and a
  * battery pull leaves no residue.
  */
-#define _GNU_SOURCE
+#define _POSIX_C_SOURCE 200809L
 #include "pilot_grid.h"
 #include "pilot_compat.h"
 #include "pilot_mod_util.h"
 #include "pilot_sdk.h"
-#include "pilot_target_select.h"
 #include "pilot_ui.h"
 #include "localization.h"
 

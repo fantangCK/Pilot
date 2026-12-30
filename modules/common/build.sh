@@ -17,7 +17,8 @@ case "$name" in
         flags+=(-DPILOT_LOOK_TONE -DPILOT_TONE_HEADER="\"$(realpath "$data/look-engine-data.h")\"") ;;
       *) echo 'PILOT_LOOK_TONE must be 0 or 1' >&2; exit 2 ;;
     esac ;;
-  fan|grid|rawvideo) ;;
+  fan|rawvideo) ;;
+  grid) export PILOT_MODEL=${PILOT_MODEL:-fx30}; exec bash "$root/grid/build.sh" "${@:2}" ;;
   usbssd)
     libs=(-l:libpthread.so.0); flags+=(-Wl,-z,nodelete)
     case ${PILOT_USBSSD_LAN_RO:-0} in
@@ -79,10 +80,10 @@ out="$stage/$base.so"
 trap 'rm -f -- "$out"; rmdir -- "$stage"' EXIT
 sdk="$root/.."
 source="$root/$name/$base.c"
-case $name in grid|sigma_ui|pilot_canvas) source="$root/$name/${base}_fx30.c" ;; esac
+case $name in sigma_ui|pilot_canvas) source="$root/$name/${base}_fx30.c" ;; esac
 "${AARCH64_CC:-aarch64-linux-gnu-gcc}" -std=c11 "${flags[@]}" -march=armv8-a -mno-outline-atomics \
   -fno-stack-protector -fPIC -fvisibility=hidden -Wall -Wextra -Werror -D"$model" \
-  -I"$sdk/patch" -I"$sdk/modules/menu_ui" -shared -nostdlib \
+  -I"$sdk/patch" -I"$sdk/sdk" -I"$sdk/modules/menu_ui" -shared -nostdlib \
   -Wl,-soname,$base.so,--no-undefined,--no-as-needed,--build-id=none,-z,max-page-size=0x1000 \
   "$source" "${extra[@]}" -L"${PILOT_A6700_SYSROOT:?}/lib" \
   "${libs[@]}" -l:libdl.so.2 -l:libc.so.6 -lgcc -o "$out"

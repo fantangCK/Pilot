@@ -25,6 +25,7 @@
 
 #include "pilot.h"
 #include "pilot_grid_geom.h"
+#include "../pilot_canvas/pilot_canvas.h"
 
 /* Opacity steps offered in the menu. A guide drawn at full strength competes
  * with the subject, so a lower step is the default. */
@@ -62,6 +63,10 @@ void grid_release(void);
  * off clears the layer rather than drawing an empty frame, so the overlay stops
  * compositing entirely instead of pushing a transparent frame forever. */
 int grid_render(GridMode mode, int alpha_index);
+
+/* Optional extension for custom viewports. The layer stays owned by Grid. */
+PilotStatus grid_draw_frame(const PilotCanvasLayerFrame *frame, PilotCanvasLayerDrawFn paint,
+                            void *ctx, int (*retain)(uint64_t,int), int fixed);
 
 /* Clear the overlay and hand the layer back. Returns 1 when a layer was held
  * and cleared. */

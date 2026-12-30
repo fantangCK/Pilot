@@ -1,5 +1,9 @@
+/* SPDX-FileCopyrightText: 2026 Himpq and Pilot contributors
+ * SPDX-License-Identifier: GPL-3.0-only
+ * Pilot: https://github.com/Himpq/Pilot — G1 profile extensions. */
 #pragma once
 #include "../common/rect.h"
+#include "pilot_grid_geom.h"
 #include "../pilot_canvas/raster.h"
 #include <string.h>
 /* Config is serialized as bytes; no native pointers, padding or host floats. */
@@ -32,7 +36,7 @@ static inline void outline(Surface s,Rect r,uint16_t c,int w,int d) {
     stroke(s,x,y,x,v,c,w,d); stroke(s,x,v,u,v,c,w,d);
     stroke(s,u,v,u,y,c,w,d); stroke(s,u,y,x,y,c,w,d);
 }
-static inline int grid_paint(Surface s,const Grid *g) {
+static inline int fx_grid_paint(Surface s,const Grid *g) {
     if(!s.data || s.w<2 || s.h<2 || s.w>640 || s.h>480 || !grid_valid(g)) return 0;
     static const uint16_t colors[]={0xfff0,0xff00,0x0ff0,0xf440,0x0000};
     uint16_t c=colors[g->color]|((15*(g->alpha+1)+2)/4);
@@ -51,24 +55,63 @@ static inline int grid_paint(Surface s,const Grid *g) {
         if(sw && sh) outline(s,(Rect){a.x+(a.w-sw)/2,a.y+(a.h-sh)/2,sw,sh},c,1,1);
     }
     int x=a.x,y=a.y,u=x+a.w-1,vv=y+a.h-1,m=x+a.w/2,n=y+a.h/2;
-    if(k==1 || k==2 || k==3 || k==7) {
-        int cols=k==7?g->cols:3, rows=k==7?g->rows:3;
-        for(int i=1;i<cols;i++) {
-            int z=x+(k==2?(i==1?382:618)*a.w/1000:i*a.w/cols);
+    /* Use Himpq/Pilot's camera-independent geometry inside the measured
+     * viewport. Preserve FX30 profile IDs, frame offsets and line styling. */
+    GridMode mode=k==1?GRID_MODE_THIRDS:k==2?GRID_MODE_GOLDEN:
+                  k==3?GRID_MODE_DIAGONAL:k==6?GRID_MODE_CENTER_CROSS:GRID_MODE_OFF;
+    /* Keep the upstream dark edge and white core for standard guides.
+     * Styled and cropped guides use the same upstream segment list. */
+    if(mode!=GRID_MODE_OFF && !g->primary && !g->secondary && !g->center && !g->safe &&
+       !g->color && g->alpha==3 && w==1 && !d
+#ifdef PILOT_MODEL_FX30
+       && mode!=GRID_MODE_DIAGONAL
+#endif
+    ) {
+        GridLayout layout;
+        if(!grid_layout_build(mode,s.w,s.h,&layout)) return 0;
+        grid_paint(s.data,s.w,s.h,&layout);
+        return 1;
+    }
+    for(int pass=0;pass<2;pass++) {
+        GridMode draw=pass?(g->center && k!=6?GRID_MODE_CENTER_CROSS:GRID_MODE_OFF):mode;
+        if(draw==GRID_MODE_OFF) continue;
+        GridLayout layout;
+        if(!grid_layout_build(draw,a.w,a.h,&layout)) return 0;
+        for(unsigned i=0;i<layout.count;i++) {
+            const GridSegment *l=layout.segs+i;
+            if(l->x0==l->x1 || l->y0==l->y1) {
+                stroke(s,x+l->x0,y+l->y0,x+l->x1,y+l->y1,c,w,d);
+                continue;
+            }
+#ifndef PILOT_MODEL_FX30
+            stroke(s,x+l->x0,y+l->y0,x+l->x1,y+l->y1,c,w,d);
+#else
+            /* Two full-resolution diagonals alone exceed the FX30 LCD's
+             * 494 spans. Sample the official endpoints as bounded steps. */
+            int steps=limit((int)a.w,2,150);
+            for(int j=0;j<steps;j++) {
+                if(d && j%4>=2) continue;
+                int lo=j*a.w/steps,hi=(j+1)*a.w/steps;
+                int yy=l->y0+j*(l->y1-l->y0)/(steps-1);
+                int xx=l->x1>l->x0?lo:(int)a.w-hi;
+                int next=(j+1==steps)?yy+1:l->y0+(j+1)*(l->y1-l->y0)/(steps-1);
+                fill_box(s,x+xx,y+yy-w/2,hi-lo,limit(next-yy,1,480)+w-1,c);
+            }
+#endif
+        }
+    }
+    if(k==7) {
+        for(int i=1;i<g->cols;i++) {
+            int z=x+i*a.w/g->cols;
             stroke(s,z,y,z,vv,c,w,d);
         }
-        for(int i=1;i<rows;i++) {
-            int z=y+(k==2?(i==1?382:618)*a.h/1000:i*a.h/rows);
+        for(int i=1;i<g->rows;i++) {
+            int z=y+i*a.h/g->rows;
             stroke(s,x,z,u,z,c,w,d);
         }
     }
-    if(k==3) { stroke(s,x,y,u,vv,c,w,d); stroke(s,u,y,x,vv,c,w,d); }
     if(k==4 || k==12) stroke(s,x,n,u,n,c,w,d);
     if(k==5 || k==12) stroke(s,m,y,m,vv,c,w,d);
-    if(k==6 || g->center) {
-        int rw=limit(a.w/2,0,12),rh=limit(a.h/2,0,12);
-        stroke(s,m-rw,n,limit(m+rw,x,u),n,c,w,0); stroke(s,m,n-rh,m,limit(n+rh,y,vv),c,w,0);
-    }
     if(k>=8 && k<=11) {
         /* Log spiral. Every quarter turn shrinks the radius by 1/phi.
          * Normalize its bounding box before the four mirror transforms. */

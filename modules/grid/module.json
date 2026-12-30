@@ -3,7 +3,8 @@
   "description": "Composition guides for Live View: rule of thirds, golden section, thirds with diagonals, 1:1 frame marker, 2.39:1 and 2.35:1 cinema bands and a centre cross, drawn through pilot_canvas with no camera patching",
   "version": "0.1.0",
   "abi": 2,
-  "devices": ["a6700"],
+  "devices": ["a6700", "a7c2"],
+  "artifacts": {"a6700": "pilot_grid.so", "a7c2": "pilot_grid_a7c2.so"},
   "modules": ["pilot_grid.so"],
   "requires": ["pilot_menu_ui.so", "pilot_canvas.so"]
 }

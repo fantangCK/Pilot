@@ -12,7 +12,6 @@
 #define _GNU_SOURCE
 #include "pilot_grid.h"
 
-#include "pilot_canvas.h"
 
 #include <dlfcn.h>
 #include <pthread.h>
@@ -121,25 +120,37 @@ int grid_render(GridMode mode, int alpha_index)
     if (!grid_layout_build(mode, GRID_SURFACE_W, GRID_SURFACE_H, &layout))
         return 0;
 
-    if (grid_acquire() != GRID_STATE_READY)
-        return 0;
-
-    pthread_mutex_lock(&g_lock);
-    const PilotSharedCanvas *c = g_canvas;
-    PilotCanvasLayer layer = g_layer;
-    pthread_mutex_unlock(&g_lock);
-    if (!c || !layer)
-        return 0;
-
     const PilotCanvasLayerFrame frame = {
         .x = 0, .y = 0,
         .width = (uint16_t)GRID_SURFACE_W,
         .height = (uint16_t)GRID_SURFACE_H,
         .alpha = k_grid_alpha_values[alpha_index],
     };
-    if (c->draw(layer, &frame, grid_paint_cb, &layout) != PILOT_STATUS_OK)
-        return 0;
-    return 1;
+    return grid_draw_frame(&frame, grid_paint_cb, &layout, NULL, 0) == PILOT_STATUS_OK;
+}
+
+PilotStatus grid_draw_frame(const PilotCanvasLayerFrame *frame, PilotCanvasLayerDrawFn paint,
+                            void *ctx, int (*retain)(uint64_t,int), int fixed)
+{
+    if (!frame || !paint) return PILOT_STATUS_INVALID_ARGUMENT;
+    for (int attempt=0; attempt<2; ++attempt) {
+        if (grid_acquire()!=GRID_STATE_READY) return PILOT_STATUS_DISABLED;
+        pthread_mutex_lock(&g_lock);
+        const PilotSharedCanvas *c=g_canvas;
+        PilotCanvasLayer layer=g_layer;
+        pthread_mutex_unlock(&g_lock);
+        if (!c || !layer) return PILOT_STATUS_DISABLED;
+        if (retain) (void)retain(layer,fixed);
+        PilotStatus rc=c->draw(layer,frame,paint,ctx);
+        if (rc!=PILOT_STATUS_NOT_FOUND) return rc;
+        /* The presenter retired this lease. Never destroy a reused handle. */
+        pthread_mutex_lock(&g_lock);
+        if (g_layer==layer && g_canvas==c) {
+            g_have_layer=0; g_layer=0; g_canvas=NULL;
+        }
+        pthread_mutex_unlock(&g_lock);
+    }
+    return PILOT_STATUS_NOT_FOUND;
 }
 
 /* Clear the overlay and give the layer back, so an Off guide costs the

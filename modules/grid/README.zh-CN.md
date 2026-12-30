@@ -2,6 +2,12 @@
 
 [English](README.md) · 中文
 
+### Fork 多机型构建
+
+基于 [Himpq/Pilot](https://github.com/Himpq/Pilot) `a8a3a76`。三机型共享官方 `pilot_grid_geom.c` 和图层管理。`PILOT_MODEL=a6700` 或 `a7c2` 默认保留官方菜单和 `config.txt`，加 `PILOT_GRID_PROFILES=1` 可试用 G1 菜单。`fx30` 固定使用 G1，保留 `grid.bin`、双框、旋转、遮幅、螺旋线和视口重绑。两种配置互不覆盖。标准白色三分线、黄金分割和十字使用官方带暗边的画法；FX30 对角线按矩形预算降采样。
+
+指定对应机型的 `PILOT_SYSROOT`，例如 `PILOT_MODEL=a7c2 PILOT_SYSROOT=/path/to/a7c2 bash modules/grid/build.sh /path/to/output/pilot_grid.so`。每个机型单独构建，依赖匹配的 MenuUI 和 Shared Canvas。A7C2 及扩展版未实机验证，以下实机记录只针对上游原版。
+
 适用机身：**Sony ILCE-6700（固件 2.00）**
 
 状态：**主机测试通过（109 项检查全绿）· 交叉编译 `-Werror` 零警告、发布校验通过 · 实机验证通过（ILCE-6700 固件 2.00）**

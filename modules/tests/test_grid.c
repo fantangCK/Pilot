@@ -1,4 +1,5 @@
 #include <assert.h>
+#include "../grid/pilot_grid_geom.c"
 #include <stdio.h>
 #include "../grid/geometry.h"
 int main(void) {
@@ -14,14 +15,27 @@ int main(void) {
     g=grid_default();
     for(int i=1;i<=12;i++) {
         memset(s.data,0,640*360*2); g.guide=i;
-        assert(grid_paint(s,&g));
+        assert(fx_grid_paint(s,&g));
         int count=0;
         for(int j=0;j<640*360;j++) count+=!!s.data[j];
         assert(count>10 && count<640*360 && pixels[0]==0xabcd && pixels[640*360+1]==0xabcd);
     }
+    /* Default G1 guides must match the unmodified upstream rasterizer. */
+    static uint16_t ref[640*360];
+    for(int k=1;k<=6;k++) {
+        if(k==4 || k==5) continue;
+#ifdef PILOT_MODEL_FX30
+        if(k==3) continue; /* bounded Sprite diagonals */
+#endif
+        GridLayout layout;
+        assert(grid_layout_build(k==6?GRID_MODE_CENTER_CROSS:(GridMode)k,640,360,&layout));
+        memset(ref,0,sizeof ref); memset(s.data,0,sizeof ref);
+        grid_paint(ref,640,360,&layout); g.guide=k;
+        assert(fx_grid_paint(s,&g) && !memcmp(s.data,ref,sizeof ref));
+    }
     g.guide=0; g.primary=3; g.secondary=8; g.safe=2; g.center=1; g.mask=2;
     memset(s.data,0,640*360*2);
-    assert(grid_paint(s,&g) && s.data[0]==8 && s.data[180*640+320]);
-    g.a=0; assert(!grid_paint(s,&g));
+    assert(fx_grid_paint(s,&g) && s.data[0]==8 && s.data[180*640+320]);
+    g.a=0; assert(!fx_grid_paint(s,&g));
     puts("OK: Grid, ratios, offset, rotation, spiral, dual frame and matte");
 }

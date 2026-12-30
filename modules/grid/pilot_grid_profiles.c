@@ -1,30 +1,31 @@
 #ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
 #endif
-/* FX30 Grid. Manual LCD references are not measured image bounds. All public
+/* SPDX-FileCopyrightText: 2026 Himpq and Pilot contributors
+ * SPDX-License-Identifier: GPL-3.0-only
+ * Pilot: https://github.com/Himpq/Pilot — extended G1 menu.
+ * Manual LCD references are not measured image bounds. All public
  * view and menu calls are serialized on the UI thread. No camera setters. */
 #include "pilot_ui.h"
 #include "profiles.h"
-#include "../pilot_canvas/shared.h"
+#include "pilot_grid.h"
 #include <stdio.h>
 PILOT_DECLARE_MODULE_MODEL();
 #if defined(__aarch64__)
 #include "../../sdk/pilot_mod_util.h"
-PILOT_MODULE_META("grid", "0.2.1", "internal=1")
+PILOT_MODULE_META("grid", "0.3.0", "internal=1")
 #endif
 static const PilotFileApi *storage;
 static GridBook book;
 static Grid current;
 static Rect view;
-static uint64_t grid_layer,view_epoch;
+static uint64_t view_epoch;
 static int hidden;
-static const PilotSharedCanvas *canvas;
 static const char *names[3];
-/* Keep G1 wire IDs stable. Sony basic guides are not new FX30 menu choices.
- * A legacy profile retains its exact drawing until a different guide is selected. */
-static const uint8_t guide_ids[]={0,2,4,5,7,8,9,10,11,12};
-static const char *const guides[]={"None","Golden","Horizontal","Vertical","Rows / cols","Spiral TL","Spiral TR","Spiral BL","Spiral BR","Symmetry","Saved guide"};
-_Static_assert(sizeof guides/sizeof *guides==sizeof guide_ids+1,"guide choices");
+/* Append official guides without renumbering existing FX30 choices. */
+static const uint8_t guide_ids[]={0,2,4,5,7,8,9,10,11,12,1,3,6};
+static const char *const guides[]={"None","Golden","Horizontal","Vertical","Rows / cols","Spiral TL","Spiral TR","Spiral BL","Spiral BR","Symmetry","Thirds","Thirds + X","Cross"};
+_Static_assert(sizeof guides/sizeof *guides==sizeof guide_ids,"guide choices");
 static const char *const formats[]={"None","3:2","4:3","1:1","5:4","4:5","1.85:1","16:9","9:16","2:1","2.35:1","2.39:1","Custom"};
 static const char *const masks[]={"Off","25%","50%","75%","100%"};
 static const char *const opacity[]={"25%","50%","75%","100%"},*const colors[]={"White","Yellow","Cyan","Red","Black"};
@@ -80,7 +81,7 @@ static void sync_values(void) {
     size_t i=0;
     while(i<sizeof guide_ids && guide_ids[i]!=current.guide) ++i;
     opts[1].value=(int)i;
-    opts[1].choice_count=sizeof guide_ids+(i==sizeof guide_ids);
+    opts[1].choice_count=sizeof guide_ids;
     static char value[12];
     int values[]={current.width,current.cols,current.rows,current.dx,current.dy,current.a,current.b};
     if((unsigned)presets[PARAMETER].value<sizeof values/sizeof *values) {
@@ -88,11 +89,8 @@ static void sync_values(void) {
         presets[VALUE].action_text=value;
     }
 }
-static void close_layer(void) {
-    if(grid_layer) { canvas->destroy(grid_layer); grid_layer=0; }
-}
 static void paint(uint16_t *p,uint16_t w,uint16_t h,void *ctx) {
-    *(int *)ctx=grid_paint((Surface){p,w,h},&current);
+    *(int *)ctx=fx_grid_paint((Surface){p,w,h},&current);
 }
 static void refresh(void) {
     /* Auto is offered only while a real provider is available. If lost,
@@ -114,31 +112,20 @@ static void refresh(void) {
        (!current.guide || (current.guide==7 && current.rows==1 && current.cols==1))) {
         status="Select guide or frame"; goto stop;
     }
-    if(!canvas) canvas=pilot_shared_canvas();
-    if(!canvas || !canvas->create || !canvas->draw || !canvas->destroy) {
-        canvas=NULL; status="Canvas unavailable"; goto stop;
-    }
+    if(grid_probe()!=GRID_STATE_READY) { status="Canvas unavailable"; goto stop; }
     PilotCanvasLayerFrame frame={area.x,area.y,area.w,area.h,255};
-    /* A fixed LCD reference survives a new widget. Measured image bounds
-     * belong to the viewport provider and must not cross epochs. */
-    int (*retain)(uint64_t,int)=dlsym(RTLD_DEFAULT,"pilot_fx30_canvas_static_v1");
-    for(int attempt=0;attempt<2;attempt++) {
-        if(!grid_layer) {
-            uint64_t next=0;
-            if(canvas->create(&next) || !next) { status="Canvas busy"; break; }
-            grid_layer=next;
-        }
-        if(retain) retain(grid_layer,mode!=AUTO_VIEW);
-        int valid=0;
-        PilotStatus rc=canvas->draw(grid_layer,&frame,paint,&valid);
-        if(rc==PILOT_STATUS_NOT_FOUND) { grid_layer=0; status="Canvas unavailable"; continue; }
-        if(rc) status=rc==PILOT_STATUS_RANGE ? "Canvas limit" : "Canvas unavailable";
-        else if(!valid) status="Invalid ratio";
-        else { opts[STATUS].action_text=mode==AUTO_VIEW?"Image queued":ranges[mode]; return; }
-        break;
-    }
+    int (*retain)(uint64_t,int)=NULL;
+#ifdef PILOT_MODEL_FX30
+    retain=dlsym(RTLD_DEFAULT,"pilot_fx30_canvas_static_v1");
+#endif
+    int valid=0;
+    PilotStatus rc=grid_draw_frame(&frame,paint,&valid,retain,mode!=AUTO_VIEW);
+    if(rc==PILOT_STATUS_DISABLED) status="Canvas busy";
+    else if(rc) status=rc==PILOT_STATUS_RANGE ? "Canvas limit" : "Canvas unavailable";
+    else if(!valid) status="Invalid ratio";
+    else { opts[STATUS].action_text=mode==AUTO_VIEW?"Image queued":ranges[mode]; return; }
 stop:
-    close_layer(); opts[STATUS].action_text=status;
+    grid_release(); opts[STATUS].action_text=status;
 }
 /* Never infer this rectangle from the host widget (it also contains HUD). */
 __attribute__((visibility("default")))
@@ -148,7 +135,7 @@ void pilot_grid_view_v1(Rect next,uint64_t epoch,int occluded) {
     if(epoch) latest=epoch;
     if(next.w<2 || next.h<2 || next.w>640 || next.h>480 || next.x>640-next.w || next.y>480-next.h) epoch=0;
     if(view_epoch==epoch && !memcmp(&view,&next,sizeof view) && hidden==!!occluded) return;
-    if(view_epoch!=epoch) close_layer();
+    if(view_epoch!=epoch) grid_release();
     view=next; view_epoch=epoch; hidden=!!occluded; refresh();
 }
 static void change(PilotUiOption *o,void *user) {
@@ -198,7 +185,7 @@ static void change(PilotUiOption *o,void *user) {
 __attribute__((visibility("default")))
 PilotStatus pilot_module_init(const PilotApi *api) {
     if(!api || api->abi_version<PILOT_ABI_VERSION || api->struct_size<sizeof *api) return PILOT_STATUS_INVALID_ARGUMENT;
-    storage=api->file; canvas=pilot_shared_canvas();
+    storage=api->file;
     if(!grid_load(storage,&book)) book=grid_defaults();
     for(int i=0;i<3;i++) names[i]=book.presets[i].name;
     current=book.presets[0].grid; sync_values(); refresh();
