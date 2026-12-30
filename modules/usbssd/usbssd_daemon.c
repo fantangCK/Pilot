@@ -118,14 +118,25 @@ static int same_disk(const SsdDaemon *,const SsdInputs *);
 static int mounted(const SsdDaemon *,const SsdInputs *);
 static int matches(const SsdMedia *,const SsdMedia *);
 
+static int unclaimed(const SsdInputs *in)
+{
+    return !in->port_owned && !in->lease_epoch && !in->lease_generation;
+}
+
+static int current_lease(const SsdDaemon *d,const SsdInputs *in)
+{
+    return in->port_owned==1 && in->lease_epoch && in->lease_generation &&
+        in->lease_epoch==d->media.epoch && in->lease_generation==d->media.generation;
+}
+
 static int port_available(const SsdInputs *in)
 {
     const UsbSsdStatus *u=&in->usb;
-    return in->power_cache_clear==1 && pm_auto(u) && pm_known(u) &&
-           !in->native_valid && in->peer_idle==1 &&
+    return unclaimed(in) && in->power_cache_clear==1 && pm_auto(u) && pm_known(u) &&
+           !in->native_valid && in->native_port_clear==1 && in->peer_idle==1 &&
            !in->lost && !u->changed && u->udc==UDC_IDLE && u->bus_ok==1 &&
            !u->devices && !u->storage_if && u->disk_state==USBSSD_DISK_NONE &&
-           u->vbus==0 && (u->host_state==USBSSD_HOST_OFF || u->host_state==USBSSD_HOST_GADGET);
+           u->vbus_pair==1 && u->vbus==0 && (u->host_state==USBSSD_HOST_OFF || u->host_state==USBSSD_HOST_GADGET);
 }
 
 int ssd_power_start(SsdDaemon *d,uint64_t now,const SsdInputs *in)
@@ -278,8 +289,14 @@ static void release(SsdDaemon *d,const SsdInputs *in,uint64_t prior)
     d->lost|=in->lost || (d->applied==SSD_BIND_SLOT && !same_disk(d,in));
     if (d->now-d->since>=3000) { phase(d,SSD_RECOVERY); return; }
     if (!idle(in)) return;
+    /* A partial wake can be undone by its scoped adapter, never by
+     * acting on another session's PM settings. */
+    if (d->applied==SSD_WAKE_PM && !unclaimed(in) && !current_lease(d,in)) {
+        phase(d,SSD_RECOVERY);
+        return;
+    }
     if (d->applied>=SSD_ARM_TYPEC || d->preimage.id) {
-        if (in->port_owned!=1) { phase(d,SSD_RECOVERY); return; }
+        if (!current_lease(d,in)) { phase(d,SSD_RECOVERY); return; }
         if (!pm_held(d,&in->usb)) return;
     }
     if (d->applied==SSD_BIND_SLOT && in->detach!=SSD_DETACH_PENDING) {
@@ -313,7 +330,7 @@ static void release(SsdDaemon *d,const SsdInputs *in,uint64_t prior)
         /* Stock PS1008 teardown: Host and mgr96 were idle while the
          * previous Source contract was still visible. Consume this
          * receipt, but keep the lease until a new clear sample arrives. */
-        if (p->id!=d->preimage.id || !quiet_bus(d,in) || in->power_cache_clear!=1 || in->usb.vbus!=0 ||
+        if (p->id!=d->preimage.id || !quiet_bus(d,in) || in->power_cache_clear!=1 || in->usb.vbus_pair!=1 || in->usb.vbus!=0 ||
             in->cc || in->source_confirmed || (d->power_test!=SSD_POWER_NONE && !supply_clear(in))) return;
         d->preimage=(SsdPolicy){0};
         d->source_id=d->last_policy=0;
@@ -330,11 +347,11 @@ static void release(SsdDaemon *d,const SsdInputs *in,uint64_t prior)
         return;
     }
     /* The control pair must be restored. Autosuspend itself is delayed. */
-    if (d->pm_check && (in->usb.changed || !pm_auto(&in->usb))) return;
+    if (d->pm_check && (!unclaimed(in) || in->usb.changed || !pm_auto(&in->usb))) return;
     /* PM restore relinquishes the lease. A changed peer must not earn a
      * passing result or trigger another write after that handoff. */
-    if (d->power_test==SSD_POWER_OBSERVED && (d->lost || !quiet_bus(d,in) ||
-        in->power_cache_clear!=1 || in->usb.vbus!=0 || in->cc || in->source_confirmed ||
+    if (d->power_test==SSD_POWER_OBSERVED && (in->native_port_clear!=1 || d->lost || !quiet_bus(d,in) ||
+        in->power_cache_clear!=1 || in->usb.vbus_pair!=1 || in->usb.vbus!=0 || in->cc || in->source_confirmed ||
         !supply_clear(in))) d->drain_to=SSD_ERROR;
     d->pm_check=0;
     d->media=(SsdMedia){0};
@@ -346,9 +363,9 @@ static void release(SsdDaemon *d,const SsdInputs *in,uint64_t prior)
 
 static int link_ok(const SsdDaemon *d,const SsdInputs *in)
 {
-    return d->role_confirmed && role_matches(d,&in->policy) &&
-           in->known==1 && pm_held(d,&in->usb) && !in->lost && in->port_owned==1 && in->source_confirmed==1 &&
-           in->usb.vbus==1 && in->cc==(int)d->cc && !in->usb.changed;
+    return in->native_port_clear==1 && d->role_confirmed && role_matches(d,&in->policy) &&
+           in->known==1 && pm_held(d,&in->usb) && !in->lost && current_lease(d,in) && in->source_confirmed==1 &&
+           in->usb.vbus_pair==1 && in->usb.vbus==1 && in->cc==(int)d->cc && !in->usb.changed;
 }
 
 static int disk_ok(const SsdDaemon *d,const SsdInputs *in)
@@ -437,11 +454,11 @@ void ssd_tick(SsdDaemon *d,uint64_t now,const SsdInputs *in)
     const UsbSsdStatus *u=&in->usb;
     switch (d->state.phase) {
     case SSD_WAIT_CC:
-        if (in->known!=1 || in->lost || in->peer_idle!=1 || u->changed || u->udc!=UDC_IDLE ||
+        if (in->native_port_clear!=1 || in->known!=1 || in->lost || in->peer_idle!=1 || u->changed || u->udc!=UDC_IDLE ||
             u->bus_ok!=1 || u->devices || u->storage_if || in->native_valid ||
             u->disk_state!=USBSSD_DISK_NONE ||
             (u->host_state!=USBSSD_HOST_OFF && u->host_state!=USBSSD_HOST_GADGET)) break;
-        if (!pm_known(u) || (d->applied<SSD_ARM_TYPEC && in->power_cache_clear!=1)) break;
+        if (u->vbus_pair!=1 || !pm_known(u) || (d->applied<SSD_ARM_TYPEC && in->power_cache_clear!=1)) break;
         /* Only WAKE_PM and arm_role restart the stage clock. Partial signals,
          * repeated policy samples and queries must never renew this budget. */
         if (d->power_test!=SSD_POWER_NONE) {
@@ -451,13 +468,13 @@ void ssd_tick(SsdDaemon *d,uint64_t now,const SsdInputs *in)
             if (in->source_confirmed && in->cc && u->vbus && !supply_matches(in)) break;
         }
         if (!d->applied) {
-            if (!pm_auto(u) || u->vbus!=0 || in->cc || in->source_confirmed) break;
+            if (!unclaimed(in) || !pm_auto(u) || u->vbus!=0 || in->cc || in->source_confirmed) break;
             if (!idle(in)) return;
             d->previous_role=u->host_state;
             if (apply(d,SSD_WAKE_PM)) d->since=now;
             return;
         }
-        if (in->port_owned!=1) break;
+        if (!current_lease(d,in)) break;
         if (d->applied==SSD_WAKE_PM) {
             /* Local timeout, not a verified FX30 wake latency. No retries. */
             if (age>=1000 || !idle(in) || u->vbus!=0 || in->cc || in->source_confirmed) break;

@@ -135,6 +135,58 @@ static void *lan_worker(void *unused)
     return NULL;
 }
 
+static int usb_start_worker(void *(*fn)(void *))
+{
+    pthread_attr_t attr;
+    pthread_t tid;
+    int err=pthread_attr_init(&attr);
+    if (!err) {
+        err=pthread_attr_setstacksize(&attr,128*1024);
+        if (!err) err=pthread_attr_setdetachstate(&attr,PTHREAD_CREATE_DETACHED);
+        if (!err) err=pthread_create(&tid,&attr,fn,NULL);
+        pthread_attr_destroy(&attr);
+    }
+    return err;
+}
+
+static _Atomic(const char *) owner_progress;
+static const char *owner_pending;
+#include "usbssd_port_owner.inc"
+
+static void *owner_worker(void *unused)
+{
+    (void)unused;
+    owner_pending=owner_watch();
+    if ((lan_api.feature_flags&PILOT_FEATURE_LOG) && lan_api.log && lan_api.log->print) {
+        char text[96];
+        snprintf(text,sizeof text,"USBSSD_OWNER v072 result=%s",owner_pending);
+        (void)lan_api.log->print(text);
+    }
+    atomic_store(&owner_progress,NULL);
+    atomic_flag_clear(&g_busy);
+    return NULL;
+}
+
+static const char *owner_click(void)
+{
+    const char *label=atomic_load(&owner_progress);
+    if (label) return label;
+    if (atomic_flag_test_and_set(&g_busy)) return "Busy";
+    lan_confirm=-1;
+    SsdReply reply={0};
+    if (owner_pending) { label=owner_pending; owner_pending=NULL; }
+    else if (!lan_api.memory_read || !(lan_api.feature_flags&PILOT_FEATURE_APPFW_MEMORY)) label="Need AP reader";
+    else if (photo_attached() || usbssd_query(&reply)!=-ENOENT) label="Check SSD owner";
+    else {
+        atomic_store(&owner_progress,"Watch: start LAN");
+        if (!usb_start_worker(owner_worker)) return "Watch: start LAN";
+        atomic_store(&owner_progress,NULL);
+        label="Trace unavailable";
+    }
+    atomic_flag_clear(&g_busy);
+    return label;
+}
+
 static const char *lan_click(void)
 {
     const char *label=atomic_load(&lan_progress);
@@ -152,16 +204,8 @@ static const char *lan_click(void)
         SsdReply reply={0};
         if (photo_attached() || usbssd_query(&reply)!=-ENOENT) label="Check SSD owner";
         else {
-            pthread_attr_t attr;
-            pthread_t tid;
             atomic_store(&lan_progress,"Checking USB");
-            int err=pthread_attr_init(&attr);
-            if (!err) {
-                err=pthread_attr_setstacksize(&attr,128*1024);
-                if (!err) err=pthread_attr_setdetachstate(&attr,PTHREAD_CREATE_DETACHED);
-                if (!err) err=pthread_create(&tid,&attr,lan_worker,NULL);
-                pthread_attr_destroy(&attr);
-            }
+            int err=usb_start_worker(lan_worker);
             if (!err) return "Checking USB";
             atomic_store(&lan_progress,NULL);
             label="Test unavailable";

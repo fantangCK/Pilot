@@ -1,5 +1,11 @@
 # FX30 USB-C 外录（USB SSD）移植状态
 
+## 0.6.4｜FX30 6.01 + PS1008 0214，原厂 USB-LAN 下 60 秒三次只读通过
+
+SDB 取回 `USBSSD_RO v064 passes=3 ms=1242/1239/1233 sectors=104/104/104 poll_max_ms=703 result=60s 3x exFAT OK`。每轮独立打开、校验 GPT/exFAT、关闭，读取偏移与内容的累计 CRC 和扇区数一致。分开计时后轮询最大间隔 703 ms；读盘耗时包含状态检查，不是吞吐测试。启动包 `5F731DC8B1C75B11`，16/16、22 项回读通过；相对部署时变动为 Monitor、预拍摄，USBSSD 哈希不变。证据 `pilot/local/modules/usbssd/results/repeat_read/run_002/`。
+
+Host 窗口 218.335652–338.645648 s，220.871220 s 见 sda1/sda2，窗口内无断连记录。退出仍报 `Synchronize Cache(10) failed`，之后 Host=0、PORT1 双低、PM S/S。只作为只读基线，不能推断独立供电、连续物理读取、写入或安全弹出。下一步先验 5 分钟重复只读，保持禁写。
+
 ## 0.6.2｜FX30 6.01 + Fanxiang PS1008 0214，原厂 USB-LAN 窗口内首次只读通过
 
 用户在机身看到 `30s + exFAT OK`（终态未写入菜单日志）。该路径要求 Pilot 先只读校验主备 GPT、exFAT 引导区、FAT 和根目录关键元数据，关闭盘后再观察 30 秒。不是连续读文件、物理电压测量或独立供电。SDB 复核启动包 `D306C0C46C60CB10`、16/16、七行菜单及 22 项回读，和部署当时相比只有 `pilot_canvas.so` 的清单条目变化，USB 模块仍为 `d6e098c48b6f3ddbd11347df37b7a54a1ea0ad92fd503f8b98df8b2421427e97`。

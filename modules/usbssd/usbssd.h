@@ -22,7 +22,7 @@ typedef struct {
     enum usbssd_pm_state parent_pm, controller_pm;
     enum usbssd_control parent_control, controller_control;
     int host_state, disk_state, read_only;
-    int vbus, bus_ok, roots, devices, storage_if, path_ok, subtree, changed;
+    int vbus, vbus_pair, bus_ok, roots, devices, storage_if, path_ok, subtree, changed;
     int fsys_letter; /* zero=unobserved binding, negative=unknown; neither grants access */
     int raw_veto; /* optional proc fd check: positive = open, negative = scan failed */
     unsigned queue_kb, requests;

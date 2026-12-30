@@ -42,8 +42,10 @@ static int action(void *ctx,enum SsdStep step,unsigned cc,const SsdMedia *media,
         in.usb.roots=in.usb.devices=in.usb.storage_if=0;
         in.usb.disk_state=USBSSD_DISK_NONE;
     }
-    if (step==SSD_RESTORE_PM && (int)step!=fail)
+    if (step==SSD_RESTORE_PM && (int)step!=fail) {
         in.usb.parent_control=in.usb.controller_control=USB_CTRL_AUTO;
+        in.port_owned=0; in.lease_epoch=in.lease_generation=0;
+    }
     steps[count++]=step;
     removed+=lost;
     return (int)step==fail ? -EIO : 0;
@@ -91,8 +93,8 @@ static void reset(void)
     live_id=42; seq=1; target=73;
     reads=read_error=bad_session=replay=no_effect=0;
     assert(!ssd_init(&d,77,&hw));
-    in=(SsdInputs){.known=1,.standby=1,.peer_idle=1,.power_cache_clear=1,
-        .usb={.parent_control=USB_CTRL_AUTO,.controller_control=USB_CTRL_AUTO,.udc=UDC_IDLE,.bus_ok=1,.host_state=USBSSD_HOST_GADGET,
+    in=(SsdInputs){.known=1,.standby=1,.peer_idle=1,.native_port_clear=1,.power_cache_clear=1,
+        .usb={.vbus_pair=1,.parent_control=USB_CTRL_AUTO,.controller_control=USB_CTRL_AUTO,.udc=UDC_IDLE,.bus_ok=1,.host_state=USBSSD_HOST_GADGET,
               .parent_pm=USB_PM_SUSPENDED,.controller_pm=USB_PM_SUSPENDED}};
     count=fail=views=removed=0;
     view_fd=reader;
@@ -116,7 +118,7 @@ static void finish(unsigned target)
 }
 static void awake(void)
 {
-    in.port_owned=1;
+    in.port_owned=1; in.lease_epoch=d.media.epoch; in.lease_generation=d.media.generation;
     in.usb.parent_control=in.usb.controller_control=USB_CTRL_ON;
     in.usb.parent_pm=in.usb.controller_pm=USB_PM_ACTIVE;
     in.policy=(SsdPolicy){d.media.epoch,d.media.generation,live_id,seq};
@@ -150,6 +152,30 @@ static void power_checks(void)
     assert(cmd(SSD_SLOT2)==-ENOSYS && cmd(SSD_EJECT)==-ENOSYS);
     hw.read_policy=NULL; assert(ssd_init_power_only(&d,77,&hw)==-EINVAL);
     hw.read_policy=read_policy; hw.exchange=NULL; assert(ssd_init_power_only(&d,77,&hw)==-EINVAL);
+    power_init(); in.usb.vbus_pair=0;
+    assert(ssd_power_start(&d,0,&in)==-EBUSY && !count);
+    power_arm(); in.usb.vbus_pair=0; in.cc=in.source_confirmed=in.usb.vbus=1; report_supply();
+    tick(1); tick(1); assert(d.state.phase==SSD_DRAIN && count==3 && d.power_test==SSD_POWER_IDLE);
+    tick(1); assert(count==3); in.usb.vbus_pair=1; in.policy.sequence=++seq; finish(SSD_ERROR);
+    assert(count==4);
+    power_init(); in.lease_generation=42;
+    assert(ssd_power_start(&d,0,&in)==-EBUSY && !count);
+    power_init(); assert(!ssd_power_start(&d,0,&in)); in.port_owned=1;
+    tick(1); finish(SSD_ERROR); assert(!count);
+    power_init(); assert(!ssd_power_start(&d,0,&in)); tick(1); awake(); in.lease_epoch++;
+    tick(1); finish(SSD_RECOVERY); assert(count==1 && !reads);
+    power_arm(); in.lease_generation++; tick(1); finish(SSD_RECOVERY); assert(count==2);
+    power_arm(); assert(!cmd(SSD_DISABLE)); tick(1); tick(1); assert(count==4);
+    in.lease_epoch=77; tick(1); assert(d.state.phase==SSD_DRAIN);
+    tick(3000); finish(SSD_RECOVERY); assert(count==4);
+    power_init(); in.native_port_clear=0;
+    assert(ssd_power_start(&d,0,&in)==-EBUSY && !count);
+    power_init(); assert(!ssd_power_start(&d,0,&in)); in.native_port_clear=-1;
+    tick(1); finish(SSD_ERROR); assert(!count);
+    power_init(); assert(!ssd_power_start(&d,0,&in)); tick(1); awake(); in.native_port_clear=0;
+    tick(1); finish(SSD_ERROR); assert(count==2 && steps[1]==SSD_RESTORE_PM);
+    power_arm(); in.native_port_clear=0; tick(1); finish(SSD_ERROR);
+    assert(count==4 && steps[2]==SSD_RESTORE_TYPEC && steps[3]==SSD_RESTORE_PM);
     power_init(); in.usb.roots=1; assert(ssd_power_start(&d,0,&in)==-EBUSY && !count);
     in.usb.roots=0; in.cc=1; assert(ssd_power_start(&d,0,&in)==-EBUSY && !count);
     in.cc=0; assert(!ssd_power_start(&d,0,&in)); tick(1000); finish(SSD_ERROR); assert(!count);
@@ -283,7 +309,7 @@ static void pm_checks(void)
     assert(cmd(SSD_ENABLE)==-EBUSY && !count);
     reset(); assert(!cmd(SSD_ENABLE)); tick(1);
     assert(count==1 && steps[0]==SSD_WAKE_PM);
-    in.port_owned=1;
+    in.port_owned=1; in.lease_epoch=d.media.epoch; in.lease_generation=d.media.generation;
     in.usb.parent_pm=USB_PM_ACTIVE; tick(100);
     assert(count==1 && d.state.phase==SSD_WAIT_CC);
     awake(); tick(1);
@@ -411,7 +437,7 @@ static void start_link(unsigned slot)
     arm(slot); tick(10);
     assert(d.state.phase==SSD_LINK && count==5);
     in.usb=(UsbSsdStatus){.udc=UDC_MISSING,.bus_ok=1,.host_state=USBSSD_HOST_ON,
-        .vbus=1,.roots=2,.devices=1,.storage_if=1,.path_ok=1,.disk_state=USBSSD_DISK_PRESENT,
+        .vbus_pair=1,.vbus=1,.roots=2,.devices=1,.storage_if=1,.path_ok=1,.disk_state=USBSSD_DISK_PRESENT,
         .device_ino=1,.interface_ino=2,.block_ino=3,.disk_sectors=PART+LEN,
         .disk_trans="uas",.disk_speed="5000",.queue_kb=128,.requests=32};
     awake(); in.exclusive=1;

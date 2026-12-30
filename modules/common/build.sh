@@ -24,6 +24,11 @@ case "$name" in
       0) ;;
       1) flags+=(-DPILOT_USBSSD_LAN_RO=1) ;;
       *) echo 'PILOT_USBSSD_LAN_RO must be 0 or 1' >&2; exit 2 ;;
+    esac
+    case ${PILOT_USBSSD_POWER_LAB:-0} in
+      0) flags+=(-DPILOT_USBSSD_POWER_LAB=0) ;;
+      1) flags+=(-DPILOT_USBSSD_POWER_LAB=1) ;;
+      *) echo 'PILOT_USBSSD_POWER_LAB must be 0 or 1' >&2; exit 2 ;;
     esac ;;
   lcdcal) libs=(-l:libm.so.6) ;;
   pilot_canvas)

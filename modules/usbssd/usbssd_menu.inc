@@ -86,6 +86,9 @@ static const char *usbssd_blocker(const UsbSsdStatus *s)
 static void usbssd_refresh(PilotUiOption *o, void *unused);
 static void photo_toggle(PilotUiOption *, void *);
 static int photo_attached(void);
+#if PILOT_USBSSD_POWER_LAB && PILOT_USBSSD_LAN_RO
+static const char *hostup_click(void);
+#endif
 static void usbssd_command(PilotUiOption *, void *);
 static PilotUiOption usbssd_options[] = {
     {.label = "USB SSD Record", .kind = PILOT_UI_OPT_ACTION,
@@ -103,7 +106,11 @@ static PilotUiOption usbssd_options[] = {
     {.label = "USB SSD Preflight", .kind = PILOT_UI_OPT_ACTION,
      .action_text = "Read", .on_change = usbssd_refresh},
     {.label = "USB Host Status", .kind = PILOT_UI_OPT_ACTION,
+#if PILOT_USBSSD_LAN_RO
+     .action_text = "Watch owner", .on_change = usbssd_refresh},
+#else
      .action_text = "Check", .on_change = usbssd_refresh},
+#endif
     {.label = "USB Disk Status", .kind = PILOT_UI_OPT_ACTION,
 #if PILOT_USBSSD_LAN_RO
      .action_text = "PS1008 60s RO", .on_change = usbssd_refresh},
@@ -135,9 +142,28 @@ static void usbssd_command(PilotUiOption *o,void *unused)
     int i=!strcmp(o->label,"USB SSD Record") ? 0 : !strcmp(o->label,"USB SSD Slot") ? SLOT_ROW :
           !strcmp(o->label,"USB SSD Eject") ? EJECT_ROW : -1;
     if (i<0) return;
+#if PILOT_USBSSD_POWER_LAB && PILOT_USBSSD_LAN_RO
+    /* Independent power-on transaction. hostup_click owns g_busy exactly like
+     * lan_click/owner_click: entering here with the dispatcher lock held would
+     * make every click an instant "Busy". Must stay above the acquisition. */
+    if (i==0) { o->action_text=hostup_click(); return; }
+#endif
     if (atomic_flag_test_and_set(&g_busy)) { o->action_text="Busy"; return; }
     SsdReply before={0}, after={0};
     const char *error=NULL;
+#if !PILOT_USBSSD_LAN_RO && PILOT_USBSSD_POWER_LAB
+    /* LAB PM validation must not depend on the optional SSD service. The
+     * service is intentionally not autostarted on camera; when no SSD is
+     * attached, Record is still the safe entry for parent/DWC3 wake/restore. */
+    if (i==0) {
+        error=usbssd_ap_veto();
+        if (!error) {
+            o->action_text=usbssd_pm_lab_click();
+            atomic_flag_clear(&g_busy);
+            return;
+        }
+    }
+#endif
     int rc=usbssd_query(&before);
     if (rc) {
         usbssd_options[0].action_text=rc==-ENOENT ? "OFF: No SSD daemon" : "Check SSD daemon";
@@ -156,6 +182,13 @@ static void usbssd_command(PilotUiOption *o,void *unused)
         else if (i==0 && idle) error="RO test only";
 #else
         else if (i==0 && idle) error=usbssd_ap_veto();
+#endif
+#if PILOT_USBSSD_POWER_LAB && !PILOT_USBSSD_LAN_RO
+        if (!error && i==0 && idle) {
+            o->action_text=usbssd_pm_lab_click();
+            atomic_flag_clear(&g_busy);
+            return;
+        }
 #endif
         if (!error) {
             unsigned op=i==SLOT_ROW ? (before.slot==1 ? SSD_SLOT2 : SSD_SLOT1) :
@@ -178,6 +211,9 @@ static void usbssd_command(PilotUiOption *o,void *unused)
 #if PILOT_USBSSD_LAN_RO
 #include "usbssd_lan_read.inc"
 #include "usbssd_lan_menu.inc"
+#if PILOT_USBSSD_POWER_LAB
+#include "usbssd_hostup.inc"
+#endif
 #else
 #include "usbssd_test.inc"
 #endif
@@ -228,6 +264,10 @@ static void usbssd_refresh(PilotUiOption *o, void *unused)
 {
     (void)unused;
 #if PILOT_USBSSD_LAN_RO
+    if (o && o->label && !strcmp(o->label,"USB Host Status")) {
+        o->action_text=usbssd_options[PHOTO_ROW-2].action_text=owner_click();
+        return;
+    }
     if (o && o->label && !strcmp(o->label,"USB Disk Status")) {
         o->action_text=usbssd_options[PHOTO_ROW-1].action_text=lan_click();
         return;
@@ -332,9 +372,10 @@ static void usbssd_refresh(PilotUiOption *o, void *unused)
 #endif
     for (int i = 0; i < count; ++i) {
 #if PILOT_USBSSD_LAN_RO
-        if (i==PHOTO_ROW-1) continue; /* Preserve the LAN test label. */
+        if (i==PHOTO_ROW-1 || i==PHOTO_ROW-2) continue; /* Preserve the LAN test label. */
 #endif
         usbssd_options[i].action_text = row[i];
         if (o && o->label && !strcmp(o->label, usbssd_options[i].label)) o->action_text = row[i];
     }
 }
+

@@ -1,4 +1,17 @@
-# USB SSD 0.6.3 · FX30 6.01（0.6.2 已通过单次只读，三次读取待测）
+# USB SSD 0.8.0 · FX30 6.01 供电控制权诊断
+
+基于 [Himpq 与 Pilot 贡献者](https://github.com/Himpq/Pilot)。0.6.4 已在原厂 USB-LAN 窗口通过 60 秒三次 PS1008 exFAT 只读检查。0.8.0 为观察版，尚未真机验收。
+
+v0.8.0 增加受控 PM 事务：只在确认待机、两级 PM 原值有效时按“父控制器 → DWC3”顺序写 `power/control=on`，确认两级 `runtime_status=active` 后按反向顺序恢复原值。该事务不会调用 Type-C 私有 ioctl、不会伪造 Hotplug 消息，也不会把 PM 唤醒当作 VBUS/Source 已建立；PM 不完整或恢复失败均返回失败。
+
+- `PILOT_USBSSD_LAN_RO=1`：待机直连 SSD，点 System Diagnostics → USB Host Status，退出菜单开启原厂 USB-LAN。保留失败页约 4 秒再取消，几秒后回同一项查看。约 45 秒内自动结束，不必点 USB Disk Status。
+- `USBSSD_OWNER v080` 记录变化与终态。ok/hp 为采样和 Hotplug 复核结果，slots 为激活掩码，bind 为请求标记，hs 为 HostStorage 状态，host/mgr 为控制器和 MWF 资源，cache 为 type/data/power，idle 为 idle_check 结果（-99 采样失败）。无效样本的零值不能作证据。
+- `start_ms` 从最近完整空闲基线记录首次观察到的启动条件。notify=网络通知登记，slot=1 号槽，ctrl=掩码 2，mgr=单用户，cache=PS1008 对照缓存，P1=双高，pm=Auto/On，hs=已登记未打开，disk=PS1008 与两分区 sysfs 几何匹配。后到的设备可更新摘要，以最后一条为准。`no_baseline_ms` 不推断启动顺序。出现缺口时从下一有效样本重新计时（时间原点不变）。没有读取硬盘内容。
+- 6.01 的 `libNetServiceEther` (b3a0/b3c4/b3e8) 与 `libNetServiceTethering` (10778/1079c/107c0) 都登记 `1/ffff/1`。因此还要核对 AP 选择、停止标志及目标连续性，不把登记当成持权。登记目标不写入日志。
+- `clear_ms` 记录从观察开始，各条件最近一次连续满足时的首次采样毫秒值，-1 表示尚未确认。slot=六槽与绑定请求清空，ctrl=Host 掩码清空，mgr=资源计数清零，cache=端口事件缓存清空，P1=锁存与读回均低，pm=双 auto，hs=存储服务空或缺席，notify=网络目标清零，disk=总线可读且无设备和磁盘。这些是采样时刻，不是硬件边沿；相同时刻无法分辨先后。
+- 同一 Hotplug 对象上 1 号槽退出或 USB 两次扫描不一致时，最多保留两次过渡缺口的历史，重新计时并要求两次新的完整空闲采样。`Idle after gap` 表示中间有缺口，不代表连续验证通过。`Idle not confirmed` 时检查最后一条日志和各项 -1。
+- `LAN to idle seen` 仅表示同一对象先后各两次观察到 LAN 与空闲，不是安全弹出、物理电压、独占权或解绑回执。`Idle; no lease` 不授权接管。
+- 监督状态机单独离线测试，不随菜单 .so 启动。申请前拒绝未知或残留占用，申请后按 epoch/generation 检查租约，恢复 PM 后复核释放。仍缺真机原子申请、原策略完整读回与恢复、独立超时保护。
 
 **开发版，不能真机外录。** 按 [A7M4 Method 19](../../../reference/sony-a7m4-custom-firmware/methods/19-usb-ssd-recording/README.md) 分离 USB Host、原厂双槽媒体代理、菜单。录像由 Sony 原生管线处理，Pilot 不接收或封装编码流。正式外录不使用 USB-LAN、原厂 Hotplug 状态机、Host LAB 或视频直写；原厂 USB-LAN 仅用于受控供电与只读对照。独立[预录](../precapture/README.md)和照片副本不参与卡槽代理。
 

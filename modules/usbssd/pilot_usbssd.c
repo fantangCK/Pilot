@@ -11,6 +11,9 @@
 PILOT_DECLARE_MODULE_MODEL();
 
 #include "usbssd_power.inc"
+#if PILOT_USBSSD_POWER_LAB
+#include "usbssd_power_txn.inc"
+#endif
 #include "usbssd_port_cache.inc"
 #include "usbssd_usb.inc"
 #include "usbssd_fsys.inc"

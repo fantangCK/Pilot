@@ -13,9 +13,10 @@ else:
 
 PILOT = Path(__file__).resolve().parents[1]
 TESTS = ('usbssd', 'usb_lan_menu', 'usb_lan_session', 'usbssd_port_cache', 'usbssd_exfat',
-         'usb_port_trace', 'usbssd_daemon')
+         'usb_port_trace', 'usbssd_daemon', 'usb_hostup')
 # Exact device capture, including the Pilot-extended appFw. Not a stock baseline.
 IMAGES = {
+    'PILOT_TEST_USB_OBJ': ('libObj.so', 'b8c1cd83c697bc849534f11cd96a898ce2fc72b4b16256de155c07b307a455c6'),
     'PILOT_TEST_USB_APPFW': ('appFw.so', '7bc8582f98c06554c2e8a84e59a60c61f4bd6501b03c099bc4355d34b02f6ce5'),
     'PILOT_TEST_USBBUSPOWER': ('libUsbBusPower.so', 'c606880c92ecf6028c436233b50e0b08791ff8cf0d9dbae748359b38013f5748'),
     'PILOT_TEST_USBCONTROL': ('libUsbControl.so', '2bf51f28fd5066e56afc8bbb02ddbaa96b36f57ff2a823cecf9f901781754ed9'),

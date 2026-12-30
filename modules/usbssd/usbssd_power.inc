@@ -29,6 +29,30 @@ static int attribute(const char *base, const char *leaf, char *out, size_t cap)
     return ok;
 }
 
+#if PILOT_USBSSD_POWER_LAB
+static int write_attribute(const char *base,const char *leaf,const char *value)
+{
+    char path[1536];
+    if ((size_t)snprintf(path,sizeof path,"%s/%s",base,leaf)>=sizeof path || !value ||
+        strlen(value)>16 || strpbrk(value,"\r\n")) return 0;
+    FILE *f=fopen(path,"we");
+    if (!f) return 0;
+    size_t n=strlen(value);
+    int ok=fwrite(value,1,n,f)==n && !ferror(f) && !fclose(f);
+    if (!ok && f) fclose(f);
+    return ok;
+}
+
+static int usbssd_pm_write(const char *suffix,const char *value)
+{
+    char base[448];
+    snprintf(base,sizeof base,"%s/sys/devices/platform/soc/f1080000.usbs%s/power",
+             g_usbssd_root,suffix);
+    return write_attribute(base,"control",value);
+}
+
+#endif
+
 /* Only the verified FX30 extcon provider. No controller calls or role writes. */
 /* Raw provider result only. Never expose BOTH as a usable role. */
 #define USBSSD_EXTCON_BOTH (-1)
@@ -107,9 +131,10 @@ static enum usbssd_pm_state usbssd_pm(const char *suffix, enum usbssd_control *c
 }
 
 /* PORT1 is a controller readout, not a measurement of power direction/current. */
-static int usbssd_vbus(int *dual_drd)
+static int usbssd_vbus_sample(int *dual_drd,int *pair)
 {
     int drd = -1;
+    if (pair) *pair=0;
     if (dual_drd) *dual_drd = 0;
     static const char key[] = "vbus[USB_OTG_VBUS_PORT1]";
     char path[448], line[512];
@@ -151,6 +176,7 @@ static int usbssd_vbus(int *dual_drd)
     }
     if (ferror(f) || section == LATCHED || (latch >= 0 && latch != value)) goto fail;
     fclose(f);
+    if (pair) *pair=section==READOUT && latch>=0 && latch==value;
     if (dual_drd) *dual_drd = drd == 1 && latch == 1 && value == 1;
     return value;
 fail:
@@ -158,10 +184,15 @@ fail:
     return -1;
 }
 
+static inline int usbssd_vbus(int *dual_drd)
+{
+    return usbssd_vbus_sample(dual_drd,NULL);
+}
+
 static void usbssd_power_finish(UsbSsdStatus *s, int before)
 {
     int dual_drd;
-    s->vbus = usbssd_vbus(&dual_drd);
+    s->vbus = usbssd_vbus_sample(&dual_drd,&s->vbus_pair);
     s->udc = usbssd_udc();
     s->parent_pm = usbssd_pm("", &s->parent_control);
     s->controller_pm = usbssd_pm("/f10c0000.usb", &s->controller_control);

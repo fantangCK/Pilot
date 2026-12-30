@@ -43,6 +43,12 @@ typedef struct {
      * clear. Zero/unknown veto acquisition and final release, never the
      * restore request itself. Neither a lease nor a policy receipt. */
     int power_cache_clear;
+    /* Fresh native arbitration veto, never a substitute for port_owned.
+     * Only an adapter with verified absence of competing owners may set 1. */
+    int native_port_clear;
+    /* Scope of the adapter's current lease, independently sampled from
+     * the policy. Both zero and port_owned==0 only after actual release. */
+    uint64_t lease_epoch,lease_generation;
     SsdPolicy policy;
     SsdSupply supply;
     SsdMedia native; /* verified mount receipt, not the requested candidate */

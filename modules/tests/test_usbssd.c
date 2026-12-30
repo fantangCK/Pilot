@@ -542,8 +542,9 @@ int main(void)
     put(FUSB, "USB Controller Driver Ver : 20180626\n" LATCH
               "  readouts:\n    usb_id=1\n    vbus[USB_OTG_VBUS_PORT0]  =0\n"
               "    vbus[USB_OTG_VBUS_PORT1]  =1\nextcon drd=0(host=1)\n");
-    assert(usbssd_vbus(NULL) == 1);
+    int pair=0; assert(usbssd_vbus_sample(NULL,&pair)==1 && pair);
     put(FUSB, LATCH);
+    assert(usbssd_vbus_sample(NULL,&pair)==-1 && !pair);
     assert(usbssd_vbus(NULL) == -1);
     put(FUSB, LATCH "readouts:\nvbus[USB_OTG_VBUS_PORT1]=0\n");
     assert(usbssd_vbus(NULL) == -1);
@@ -561,7 +562,7 @@ int main(void)
     assert(usbssd_vbus(NULL) == -1);
     put(FUSB, "vbus[USB_OTG_VBUS_PORT2]=1\nvbus[USB_OTG_VBUS_PORT1]= 0\n");
     usbssd_sample(&st);
-    assert(!strcmp(usbssd_blocker(&st), "VBUS low"));
+    assert(!st.vbus_pair && !strcmp(usbssd_blocker(&st), "VBUS low"));
     put(FUSB, HIGH);
     usbssd_sample(&st);
     assert(!strcmp(usbssd_blocker(&st), "Bus unknown"));
@@ -747,7 +748,7 @@ int main(void)
     put(PM_PARENT "/power/runtime_status", "suspended\n");
     put(PM_CHILD "/power/runtime_status", "suspended\n");
     usbssd_sample(&st);
-    assert(st.host_state == USBSSD_HOST_GADGET && st.udc == UDC_IDLE && !st.vbus);
+    assert(st.host_state == USBSSD_HOST_GADGET && st.udc == UDC_IDLE && !st.vbus && st.vbus_pair);
     usbssd_refresh(NULL, NULL);
     assert(!strcmp(usbssd_options[0].action_text, "OFF: No SSD daemon"));
     assert(!strcmp(usbssd_options[3].action_text, "UDC idle / PM susp"));
