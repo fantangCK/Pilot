@@ -20,7 +20,7 @@
 
 `pilot_looks.so` 默认仍为矩阵版。启用 `PILOT_LOOK_TONE=1` 后改用 `modules/looks/look_tone.inc`，不增加模块，不依赖 RAMFX 构建。冻结的 Test 5 私有表在 `pilot/local/modules/looks/dependencies/tone/look-engine-data.h`（不入库，SHA-256 由 common/build.sh 固定）；可用 `PILOT_TONE_DIR` 指定目录。缺失或校验失败不能构建实验版。
 
-在仓库根目录设置好 `PILOT_SDK` 和 `PILOT_A6700_SYSROOT` 后：
+在仓库根目录设置好 `PILOT_SDK=$(realpath pilot)` 和 `PILOT_A6700_SYSROOT` 后：
 
 ```bash
 PILOT_LOOK_TONE=1 bash pilot/modules/looks/build.sh pilot/local/modules/looks/dependencies/tone/pilot_looks.so

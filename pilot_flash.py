@@ -52,7 +52,7 @@ CP_CHECK_LIFETIME = timedelta(minutes=30)
 LOGS = paths.checked("logs", "flash")
 STATE = paths.checked("device", "state")
 MAP_OUT = WORK / "fx30-patch-runtime.json"
-DSO_DEST = WORK / "upstream" / "pilot_fx30.so"
+DSO_DEST = paths.checked("build", "current", "pilot_core") / "pilot_fx30.so"
 CP_PREFLIGHT = WORK / "cp-preflight.json"
 ACTIVE_PLAN = WORK / "active-plan.json"
 LAST_PREPARE_STATE = WORK / "last-ap-prepare-state.json"

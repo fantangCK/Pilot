@@ -18,7 +18,7 @@
 
 ## 构建和验证
 
-在 WSL ext4 的 `pilot/` 副本，沿用工程的 `PILOT_A6700_SYSROOT` 和冻结 `PILOT_SDK`。单独编译：`bash modules/rawvideo/build.sh`。完整实验包示例：
+在 WSL ext4 的 `pilot/` 副本，沿用工程的 `PILOT_A6700_SYSROOT`。单独编译：`bash modules/rawvideo/build.sh`。完整实验包示例：
 
 ```bash
 out=$(mktemp -d)

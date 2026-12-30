@@ -59,7 +59,7 @@ python -m unittest pilot.tools.tests.test_nonvideo
 
 `pilot/modules/tests/run.sh` 用安装锁跑完整 host 回归；设备用冻结 SDK，基线菜单 `da953d82…` 及专用 V3 和双语测试通过。冻结 SDK 原版导航 fixture 既有 243 行失败，未删除断言或以其他用例冒充。ASan/UBSan：`canvas_fx30 canvas_input menu_opd monitor_canvas grid grid_module sigma_pages lcdcal` 八项通过。系统 Python 本地工具 8 项、仓库 `tools` 回归 59 项通过。无真实卡测速或传输。
 
-WSL ext4 独立输出，先设置冻结 `PILOT_SDK` 和 FX30 `PILOT_A6700_SYSROOT`。从主仓隔离副本构建：
+WSL ext4 独立输出，只需设置 FX30 `PILOT_A6700_SYSROOT`。从主仓隔离副本构建：
 
 ```sh
 PILOT_SD_OUT=$(mktemp -d) PILOT_MONITOR_LAB=1 PILOT_GRID_LAB=1 PILOT_SIGMA_UI_LAB=1 bash pilot/modules/build-sync.sh
