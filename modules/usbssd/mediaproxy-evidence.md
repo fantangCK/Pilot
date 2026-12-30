@@ -163,8 +163,12 @@ checkmediaexist，**完全不碰硬件直接返回 OK**。
 **rm_open hook**：dev+0x80→rootdevctrl、root+0x244→rm_idx；自有槽则 dev+0x70=路径、
 `open64(path, O_RDWR|O_DIRECT|O_CLOEXEC)` fd→dev+0x98；填 dev+0xa0 媒体信息块（0xe8 字节，
 伪造 CFexpress-A(idx2)/SDXC-V90(idx1) 身份）后安装全套 vtable hook。
-**FX30 未证字段**：rootdevctrl 的 +0x68/+0x78/+0x244/+0x248/+0x270/+0x278 与 dev 的
-+0x70/+0x80/+0x98/+0xa0 布局——实现前必须在 FX30 rm_mount/rm_open 反汇编中逐点核对。
+**rootdevctrl 字段核对进展**（FX30 rm_mount 3be00 实证）：**+0x68**（rdevinfo 指针，3be10 入口即读）
+与 **+0x244**（rm_idx 存储，3be38/3c024 写、3bf88 读）**与 A7M4 完全一致** ✅。
++0x78（devpath）/+0x248/+0x270/+0x278（unmount/setmediapower/checkmediaexist）在 rm_mount 内无访问
+——原厂安装点在别处（候选：rm_mount4mmc 2dc8c 或 rootdev 分配初始化路径），A7M4 hook 的覆写语义
+因此是"覆盖既有安装"而非"首次安装"，移植时必须先在 FX30 找到原厂安装点核对。
+dev 侧 +0x70/+0x80/+0x98/+0xa0 布局同样待核。
 
 ### 8.4 vtable 安装清单（FX30 修正版——已证偏移，禁止照搬 A7M4）
 
