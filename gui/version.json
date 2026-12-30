@@ -1,0 +1,8 @@
+{
+    "version": "0.1.6",
+    "release_tag": "gui-v0.1.6",
+    "download_url": "https://github.com/Himpq/Pilot/releases/download/gui-v0.1.6/PilotManager-win64.zip",
+    "sha256": "115ecbbd324aa247a40adcf4f49b2c9e761e344dc860f11ab697a331429311fa",
+    "size_bytes": 22278976,
+    "notes": "Windows: distinguish normal MSC, present service-mode driver binding, and staged WinUSB package; improve AP Verify diagnostic (#77)."
+}

@@ -1,4 +1,5 @@
 {
+  "attribution": {"copyright": "2026 Himpq and Pilot contributors", "license": "GPL-3.0-only", "project": "https://github.com/Himpq/Pilot", "research": "https://github.com/Himpq/FireHydrant"},
   "schema": "pilot.still-target.v1",
   "target_id": "a6700_fw200",
   "macro_name": "PILOT_TARGET_A6700_FW200",
@@ -29,6 +30,28 @@
       "mpr_del_list_free_off": "0x03523fa4",
       "mpr_delete_off": "0x03531b94",
       "insn_mpr_delete": "0xd11a83ff"
+    },
+    "pm": {
+      "suspend_bl_off": "0x0190cb64",
+      "suspend_orig_insn": "0x945513cc",
+      "suspend_tgt_off": "0x02e51a94",
+      "resume_bl_off": "0x0190cbdc",
+      "resume_orig_insn": "0x94539c2c",
+      "resume_tgt_off": "0x02df3c8c",
+      "engine_state_off": "0x04f21310",
+      "engine_mgr_ptr_off": "0x08d22478"
+    },
+    "state": {
+      "sysmode_off": "0x08d2e298",
+      "exposure_mode_off": "0x08d3de48",
+      "movie_rec_state_off": "0x08d3e104",
+      "movie_rec_state2_off": "0x08d3e114",
+      "movie_rec_haita_off": "0x08d3e124",
+      "movie_rec_started_off": "0x08d3e134",
+      "af_trig_afon_off": "0x08d3dc18",
+      "af_trig_user_off": "0x08d3dc28",
+      "pb_cur_uid_off": "0x08d2e3d4",
+      "pb_play_uid_off": "0x08d23f6c"
     }
   }
 }

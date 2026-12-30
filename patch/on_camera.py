@@ -26,6 +26,7 @@ import hashlib
 import importlib
 import json
 import os
+import re
 import struct
 import sys
 import tempfile
@@ -35,6 +36,8 @@ from pathlib import Path
 from uuid import uuid4
 
 from on_camera_config import add_path_arguments, resolve_paths
+from on_camera_profiles import classify, classify_digest, describe, source_profiles
+from on_camera_profiles import validate as validate_profiles
 
 
 PATCH_DIR = Path(__file__).resolve().parent
@@ -63,6 +66,124 @@ FLASH_HEADER = b"A6700PILOTFLASH\n"
 FLASH_RESULT_MAX_BYTES = 512
 FLASH_POLL_SECONDS = 120
 
+# A map without a "runtime" block is the original, camera-verified A6700 2.00
+# description; keep its exact paths and writer header.  Model-specific maps
+# (for example targets/a7c2/patch.json) carry a complete runtime block generated from
+# models.json, so this utility needs no registry file of its own.
+LEGACY_RUNTIME = {
+    "model_id": "a6700",
+    "camera": "Sony ILCE-6700",
+    "firmware": "2.00",
+    "dso_soname": "pilot.so",
+    "dso_path": "/usr/lib/pilot.so",
+    "boot_trace_path": "/tmp_wbshd/pilot-boot.bin",
+    "marker_symbol": "pilot_a6700_v1_marker",
+    "mount_callback_symbol": "pilot_a6700_v1_on_mount",
+    "get_api_symbol": "pilot_a6700_get_api",
+    "module_model_symbol": "pilot_module_model_a6700",
+    "flash_header": "A6700PILOTFLASH\n",
+    "foreign_model_ids": ["a7c2", "fx30"],
+    "foreign_marker_symbols": ["pilot_a7c2_v1_marker", "pilot_fx30_v1_marker"],
+}
+RUNTIME_KEYS = frozenset(LEGACY_RUNTIME)
+MODEL_RUNTIME = LEGACY_RUNTIME
+MODEL_FLASH_HEADER = b"A6700PILOTFLASH\n"
+PILOT_DSO_DISPLAY_PATH = LEGACY_RUNTIME["dso_path"]
+PILOT_JIRITSU_PREFIX = "/tmp/jiritsu/../.."
+
+def nul_strings(data: bytes) -> set[str]:
+    """Printable NUL-terminated strings in an ELF (dynsym names included)."""
+    return {chunk.decode("ascii") for chunk in data.split(b"\0")
+            if 4 <= len(chunk) <= 96 and all(32 <= byte < 127 for byte in chunk)}
+
+
+def resolve_runtime(patch_map: dict) -> dict:
+    """Return the validated model identity carried by the patch map."""
+    runtime = patch_map.get("runtime", LEGACY_RUNTIME)
+    if not isinstance(runtime, dict) or set(runtime) != RUNTIME_KEYS:
+        raise RuntimeError("patch map runtime block is incomplete; copy the full block from the model map")
+    model_id = runtime["model_id"]
+    if not isinstance(model_id, str) or not re.fullmatch(r"[a-z][a-z0-9_]{0,15}", model_id):
+        raise RuntimeError("invalid runtime.model_id")
+    dso_path, soname = runtime["dso_path"], runtime["dso_soname"]
+    if not isinstance(dso_path, str) or \
+            not re.fullmatch(r"/usr/lib/[A-Za-z0-9_.-]+\.so", dso_path) or \
+            not isinstance(soname, str) or dso_path.rsplit("/", 1)[1] != soname:
+        raise RuntimeError("invalid runtime.dso_path / dso_soname")
+    for key in ("marker_symbol", "mount_callback_symbol", "get_api_symbol",
+                "module_model_symbol"):
+        symbol = runtime[key]
+        if not isinstance(symbol, str) or \
+                not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", symbol) or \
+                model_id not in symbol:
+            raise RuntimeError(f"runtime.{key} is not a {model_id} symbol")
+    header = runtime["flash_header"]
+    if not isinstance(header, str) or not header.endswith("\n") or len(header) > 32 or \
+            any(ord(char) < 32 and char != "\n" or ord(char) > 126 for char in header):
+        raise RuntimeError("invalid runtime.flash_header")
+    for key in ("foreign_model_ids", "foreign_marker_symbols"):
+        values = runtime[key]
+        if not isinstance(values, list) or any(not isinstance(v, str) or not v for v in values):
+            raise RuntimeError(f"invalid runtime.{key}")
+    return runtime
+
+
+def configure_model(patch_map: dict) -> dict:
+    """Apply the map's model identity to device paths and writer defaults."""
+    global MODEL_RUNTIME, MODEL_FLASH_HEADER, PILOT_DEVICE_PATH, PILOT_DSO_DISPLAY_PATH
+    runtime = resolve_runtime(patch_map)
+    MODEL_RUNTIME = runtime
+    MODEL_FLASH_HEADER = runtime["flash_header"].encode("ascii")
+    PILOT_DSO_DISPLAY_PATH = runtime["dso_path"]
+    PILOT_DEVICE_PATH = PILOT_JIRITSU_PREFIX + runtime["dso_path"]
+    return runtime
+
+
+def validate_pilot_dso(pilot: bytes, patch_map: dict) -> None:
+    """Refuse a DSO built for another body before it reaches the camera.
+
+    Maps without a ``runtime`` block are the historical, camera-verified A6700
+    descriptions; their DSO is accepted as before. Model-specific maps state the
+    identity, so a mismatched or foreign DSO is refused here.
+    """
+    if not patch_map.get("runtime"):
+        return
+    runtime = resolve_runtime(patch_map)
+    names = nul_strings(pilot)
+    required = (runtime["marker_symbol"], runtime["mount_callback_symbol"],
+                runtime["get_api_symbol"])
+    missing = [symbol for symbol in required if symbol not in names]
+    if missing:
+        raise RuntimeError(
+            f"Pilot DSO is not a {runtime['model_id']} build (missing {', '.join(missing)})")
+    foreign = [symbol for symbol in runtime["foreign_marker_symbols"] if symbol in names]
+    if foreign:
+        raise RuntimeError(
+            f"Pilot DSO exports foreign marker(s) {', '.join(foreign)}; "
+            f"refusing to install it on a {runtime['model_id']} body")
+
+
+def configure_flash_header(patch_map: dict) -> None:
+    """Use a model-specific writer result header when --map supplies one.
+
+    The model's runtime block sets the default. An explicit ``flash.header``
+    overrides it, and a legacy A6700 map keeps the historical header.
+    """
+    global FLASH_HEADER
+    flash = patch_map.get("flash")
+    header = (flash.get("header", MODEL_FLASH_HEADER)
+              if isinstance(flash, dict) else MODEL_FLASH_HEADER)
+    if isinstance(header, str):
+        try:
+            header = header.encode("ascii")
+        except UnicodeEncodeError as error:
+            raise RuntimeError("flash.header must be ASCII") from error
+    if (not isinstance(header, bytes) or not header or len(header) > 32 or
+            b"\n" not in header):
+        raise RuntimeError("flash.header must be a short ASCII line (<=32 bytes)")
+    FLASH_HEADER = header
+
+
 
 def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
@@ -74,6 +195,63 @@ def is_valid_aarch64_elf64(data: bytes) -> bool:
         and data[:6] == b"\x7fELF\x02\x01"
         and int.from_bytes(data[18:20], "little") == 183
     )
+
+
+KNOWN_PILOT_AP_WRITER_SHA256 = frozenset(
+    {
+        # v0.1.1 / v0.1.2 (24,680 B, 2026-12-09)
+        "07046541d91d58f8c0f171e55617ea9deefeb5f1e841943f64a823e0c4f2401f",
+        # v0.1.0 (24,680 B, 2026-12-05)
+        "3e361075bda24623b49b59788a9a106d45f1e7e051c86be93ea445dd7a937c1f",
+        # hardened-v2 initial (24,624 B, 2026-11-27)
+        "cbac58ec42eb61e5120089ab9956d2f84bde257c57e65b5f3bad0c9609144c1e",
+        # WBI2 backup/clear (15,624 B, 2026-11-26)
+        "1ebc1da73f7c7b258cd98534598cb8a6704160465e777d0f52f38b7a9c4c5a0f",
+        # generic data-driven AP writer (11,352 B, 2026-11-24)
+        "b44156141a753a0ff5a384feb87d9d4398609965a892df174746c985d02efebf",
+        # hardened AP writer with optional plan flash-header trailer (24,856 B, 2026-12-17)
+        "0cc4de23fd28cf05c7881f3911248b0f46884875e35de154769cc0285000d9b1",
+    }
+)
+KNOWN_PILOT_CP_WRITER_SHA256 = frozenset(
+    {
+        # hardened CP writer (15,408 B, 2026-11-28)
+        "65802b98ec1efdbffdc60aea27eebb1da9e37704e77d5a667ae590cd955193cc",
+        # hardened CP writer with A7 C II 3-window support (15,656 B, 2026-12-18)
+        "10147e91eab2c25e59b849e8fd425ead53c94a33d7c269f2a1aa7f1aafbb6f9a",
+    }
+)
+
+
+def is_owned_ap_writer(data: bytes, writer: bytes) -> bool:
+    if writer and data == writer:
+        return True
+    return sha256(data) in KNOWN_PILOT_AP_WRITER_SHA256
+
+
+def is_owned_cp_trigger_writer(data: bytes) -> bool:
+    return sha256(data) in KNOWN_PILOT_CP_WRITER_SHA256
+
+
+def describe_staging_file(data: bytes) -> str:
+    tags: list[str] = [f"{len(data)} bytes", f"sha256={sha256(data)}"]
+    if data.startswith(b"\x7fELF"):
+        if (
+            len(data) >= 20
+            and data[4] == 2
+            and data[5] == 1
+            and int.from_bytes(data[18:20], "little") == 183
+        ):
+            tags.append("ELF64-AArch64")
+        else:
+            tags.append("ELF")
+        if len(data) > 65536:
+            tags.append(">64KiB")
+    elif len(data) == 0:
+        tags.append("empty")
+    else:
+        tags.append("non-ELF")
+    return ", ".join(tags)
 
 
 def is_valid_pilot_plan(data: bytes) -> bool:
@@ -88,7 +266,16 @@ def is_valid_pilot_plan(data: bytes) -> bool:
         if reserved != 0 or length == 0 or length > 4096 or off + length > img_size:
             return False
         payload += length * 2
-    return payload == len(data)
+    if payload == len(data):
+        return True
+    if payload + 4 > len(data):
+        return False
+    header_length = struct.unpack_from("<I", data, payload)[0]
+    if header_length < 2 or header_length > 32 or payload + 4 + header_length != len(data):
+        return False
+    if data[-1:] != b"\n":
+        return False
+    return all(0x20 <= byte <= 0x7e for byte in data[payload + 4:payload + 4 + header_length - 1])
 
 
 def parse_writer_result(data: bytes) -> dict[str, str]:
@@ -119,6 +306,10 @@ def load_map() -> dict:
     patch_map = json.loads(MAP_PATH.read_text(encoding="utf-8-sig"))
     if patch_map.get("schema") != "pilot.patch-map.v1":
         raise RuntimeError("unsupported patch map")
+    try:
+        validate_profiles(patch_map)
+    except ValueError as error:
+        raise RuntimeError(f"invalid accepted_sources: {error}") from error
     return patch_map
 
 
@@ -196,6 +387,13 @@ def load_transport(transport_root: Path):
     return module
 
 
+def configure_ap(patch_map: dict, writer: Path | None) -> dict:
+    global FLASH_MODULE_PATH
+    runtime = configure_model(patch_map)
+    configure_flash_header(patch_map)
+    return runtime
+
+
 def load_writer(patch_map: dict, require_hardened: bool = False) -> bytes:
     writer = FLASH_MODULE_PATH.read_bytes()
     writer_meta = patch_map.get("flash_writer")
@@ -232,6 +430,7 @@ def load_pilot(patch_map: dict, allow_custom_pilot: bool = False) -> bytes:
             f"NOTE: using custom pilot.so ({len(pilot)} bytes, sha256={sha256(pilot)}) "
             f"for --update-pilot"
         )
+    validate_pilot_dso(pilot, patch_map)
     return pilot
 
 
@@ -326,6 +525,14 @@ def ap_state(data: bytes, patch_map: dict) -> str:
         return "unknown"
     hashes = window_hashes(data, patch_map)
     full_sha = sha256(data)
+    if target.get("accepted_sources"):
+        if hashes["is_mixed"]:
+            reconstructed = _reconstruct_full_image(data, patch_map, target_patched=False)
+            return "mixed" if classify(reconstructed, patch_map)[0] == "baseline" else "unknown"
+        state, _ = classify_digest(full_sha, len(data), patch_map)
+        if state in ("baseline", "patched") and hashes["actual_sha256"] == hashes[state + "_sha256"]:
+            return state
+        return "unknown"
     expected_baseline_full = target.get("binary_sha256")
     expected_patched_full = target.get("patched_binary_sha256")
 
@@ -350,6 +557,17 @@ def ap_state(data: bytes, patch_map: dict) -> str:
     return "unknown"
 
 
+def camera_profile(data: bytes, patch_map: dict) -> str:
+    try:
+        profile = classify(data, patch_map)[1]
+        if not profile and patch_map["target"].get("accepted_sources") and ap_state(data, patch_map) == "mixed":
+            base = _reconstruct_full_image(data, patch_map, target_patched=False)
+            profile = classify(base, patch_map)[1]
+        return profile or "unknown"
+    except ValueError:
+        return "unknown"
+
+
 def read_ap(session) -> bytes:
     data = session.read_path(AP_PATH, missing=True)
     if data is None:
@@ -369,13 +587,13 @@ def remove_device_file(session, path: str) -> None:
     session.jiritsu(18, b"\0\xff", missing=True)
 
 
-def classify_owned_files(
+def _unrecognized_staging_keys(
     files: dict[str, bytes | None],
     writer: bytes,
     pilot: bytes | None = None,
     plan: bytes | None = None,
 ) -> list[str]:
-    problems: list[str] = []
+    unrecognized: list[str] = []
     valid_modes = (
         b"check\n",
         b"write\n",
@@ -389,7 +607,11 @@ def classify_owned_files(
     for key, data in files.items():
         if data is None:
             continue
-        if key in ("trigger", "staged") and data == writer:
+        if key == "staged" and is_owned_ap_writer(data, writer):
+            continue
+        if key == "trigger" and (
+            is_owned_ap_writer(data, writer) or is_owned_cp_trigger_writer(data)
+        ):
             continue
         if key == "pilot" and (
             (pilot is not None and data == pilot) or is_valid_aarch64_elf64(data)
@@ -409,11 +631,86 @@ def classify_owned_files(
             continue
         if key in ("wbi_tmp", "wbi_tmp_staging", "wbi_host") and len(data) == 512 and data[:4] == b"WBI2":
             continue
+        unrecognized.append(key)
+    return unrecognized
+
+
+def classify_owned_files(
+    files: dict[str, bytes | None],
+    writer: bytes,
+    pilot: bytes | None = None,
+    plan: bytes | None = None,
+) -> list[str]:
+    problems: list[str] = []
+    for key in _unrecognized_staging_keys(files, writer, pilot, plan):
+        data = files[key]
+        assert data is not None
         problems.append(
             f"{FLASH_FILES[key]} contains an unrecognized file "
-            f"({len(data)} bytes, sha256={sha256(data)})"
+            f"({describe_staging_file(data)})"
         )
     return problems
+
+
+def backup_foreign_staging_files(
+    files: dict[str, bytes | None],
+    keys: list[str],
+    state_dir: Path,
+    *,
+    subdir: str = "backups",
+    path_map: dict[str, str] | None = None,
+) -> Path:
+    backup_root = state_dir / subdir
+    backup_root.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    backup = Path(tempfile.mkdtemp(prefix=f"foreign-staging-{stamp}-", dir=backup_root))
+    mapping = path_map or FLASH_FILES
+    records = {}
+    for key in keys:
+        data = files.get(key)
+        if data is None:
+            continue
+        remote_path = mapping[key]
+        filename = Path(remote_path).name
+        write_bytes_atomic(backup / filename, data)
+        records[remote_path] = {
+            "saved_as": filename,
+            "size_bytes": len(data),
+            "sha256": sha256(data),
+        }
+    write_bytes_atomic(
+        backup / "metadata.json",
+        (json.dumps(records, indent=2, ensure_ascii=False) + "\n").encode("utf-8"),
+    )
+    return backup
+
+
+def save_wbi_backup_bytes(
+    data: bytes, state_dir: Path | None = None, *, filename: str = "wbi_hdr.bak"
+) -> None:
+    """Atomically save a 512B WBI2 header backup on host without silently discarding conflicts."""
+    if not (data and len(data) == 512 and data[:4] == b"WBI2"):
+        return
+    target_dir = state_dir or STATE_DIR
+    target_dir.mkdir(parents=True, exist_ok=True)
+    dst = target_dir / filename
+    if not dst.exists():
+        write_bytes_atomic(dst, data)
+        print(f"WBI header backup saved to {dst} (512 bytes, sha256={sha256(data)})")
+    else:
+        existing = dst.read_bytes()
+        if existing == data:
+            print(f"WBI header backup already preserved at {dst} (verified identical)")
+        else:
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S_%fZ")
+            stem = dst.stem
+            suffix = dst.suffix or ".bak"
+            alt = target_dir / f"{stem}.{stamp}-{uuid4().hex[:8]}{suffix}"
+            write_bytes_atomic(alt, data)
+            print(
+                f"WARNING: existing {dst} differs from camera WBI2 header; "
+                f"saved new copy to {alt} (sha256={sha256(data)})"
+            )
 
 
 def clean_owned_files(
@@ -422,26 +719,58 @@ def clean_owned_files(
     pilot: bytes | None = None,
     plan: bytes | None = None,
     allow_foreign: bool = False,
+    state_dir: Path | None = None,
 ) -> None:
     files = read_flash_files(session)
-    problems = classify_owned_files(files, writer, pilot, plan)
+    present_keys = [key for key, data in files.items() if data is not None]
+    foreign_keys = _unrecognized_staging_keys(files, writer, pilot, plan)
+    problems = [
+        f"{FLASH_FILES[key]} contains an unrecognized file ({describe_staging_file(files[key])})"
+        for key in foreign_keys
+        if files[key] is not None
+    ]
     if problems and not allow_foreign:
         raise RuntimeError(
             "; ".join(problems)
             + " — inspect above SHA-256 first; if confirmed leftover from an earlier probe, "
             "re-run with --clean-foreign --yes"
         )
-    if problems and allow_foreign:
+    if allow_foreign and state_dir is None:
+        raise ValueError("state_dir is required when allow_foreign=True to back up files before deletion")
+    if not present_keys:
+        print("no Pilot staging files present on camera")
+        return
+
+    for wbi_key, backup_name in (
+        ("wbi_tmp", "wbi_hdr.bak"),
+        ("wbi_tmp_staging", "wbi_hdr.tmp-staging.bak"),
+        ("wbi_host", "wbi_hdr.host-staged.bak"),
+    ):
+        wbi_data = files.get(wbi_key)
+        if wbi_data is not None and len(wbi_data) == 512 and wbi_data[:4] == b"WBI2":
+            save_wbi_backup_bytes(wbi_data, state_dir=state_dir, filename=backup_name)
+
+    if allow_foreign:
+        assert state_dir is not None
+        backup_dir = backup_foreign_staging_files(files, present_keys, state_dir)
+        print(f"backed up staging file(s) to {backup_dir}")
         for item in problems:
             print(f"WARNING (--clean-foreign): removing {item}")
-    removed = 0
-    for key, data in files.items():
-        if data is not None:
-            remove_device_file(session, FLASH_FILES[key])
-            print(f"removed staging file: {FLASH_FILES[key]}")
-            removed += 1
-    if removed == 0:
-        print("no Pilot staging files present on camera")
+
+    for key in present_keys:
+        remove_device_file(session, FLASH_FILES[key])
+        print(f"removed staging file: {FLASH_FILES[key]}")
+
+    still_present = [
+        FLASH_FILES[key]
+        for key in present_keys
+        if session.read_path(FLASH_FILES[key], missing=True) is not None
+    ]
+    if still_present:
+        raise RuntimeError(
+            "failed to remove staging file(s); still present on camera: "
+            + ", ".join(still_present)
+        )
 
 
 def ensure_no_flash_files(session) -> None:
@@ -624,6 +953,7 @@ def with_actual_windows(patch_map: dict, data: bytes, mode: str) -> dict:
 
     updated = dict(patch_map)
     updated_target = dict(patch_map["target"])
+    updated_target.pop("accepted_sources", None)
     updated_target["binary_sha256"] = sha256(baseline_img)
     updated_target["patched_binary_sha256"] = sha256(patched_img)
     updated["target"] = updated_target
@@ -638,9 +968,11 @@ def record_camera_state(
     after_hash: str,
     result: bytes,
     attempt: dict | None = None,
+    profile: str = "unknown",
 ) -> None:
     applied = mode == "write"
     target = patch_map["target"]
+    target = next((row for row in source_profiles(patch_map) if row["profile"] == profile), target)
     baseline_sha = target.get("binary_sha256")
     patched_sha = target.get("patched_binary_sha256")
     if (baseline_sha is None or patched_sha is None) and patch_map.get("patches"):
@@ -665,8 +997,10 @@ def record_camera_state(
             "target": target.get("model"),
             "firmware": target.get("firmware"),
             "camera_applied": applied,
+            "source_profiles": [item["profile"] for item in source_profiles(patch_map)],
             "camera_installation": {
                 "last_operation": "install" if applied else "restore",
+                "source_profile": profile,
                 "baseline_sha256": baseline_sha,
                 "patched_sha256": patched_sha,
                 "before_sha256": before_hash,
@@ -682,6 +1016,7 @@ def record_camera_state(
 def run_check(session, patch_map: dict) -> int:
     data = read_ap(session)
     state = ap_state(data, patch_map)
+    profile = camera_profile(data, patch_map)
     full_sha = sha256(data)
     print(f"appFw.so: {len(data)} bytes sha256={full_sha}")
     if len(data) == patch_map["target"]["binary_size"] and patch_map.get("patches"):
@@ -696,9 +1031,10 @@ def run_check(session, patch_map: dict) -> int:
         return 3
     if state == "unknown":
         print_window_mismatch(data, patch_map)
-        print("state: unknown; no files were written")
+        print(f"accepted sources: {describe(patch_map)}")
+        print(f"state: unknown profile={profile}; no files were written")
         return 3
-    print(f"state: {state}")
+    print(f"state: {state} profile={profile}")
     bootstrap = session.read_path(PILOT_DEVICE_PATH, missing=True)
     wbi_bak = session.read_path(WBI_DEVICE_BACKUP_PATH, missing=True)
     if state == "patched":
@@ -729,28 +1065,12 @@ def run_check(session, patch_map: dict) -> int:
     return 0
 
 
-def pull_wbi_backup(session) -> None:
+def pull_wbi_backup(session, state_dir: Path | None = None) -> None:
     """Atomically save the 512B WBI2 header backup on host without silently discarding conflicts."""
     data = session.read_path(WBI_TMP_BACKUP_PATH, missing=True)
     if not (data and len(data) == 512 and data[:4] == b"WBI2"):
         return
-    STATE_DIR.mkdir(parents=True, exist_ok=True)
-    dst = STATE_DIR / "wbi_hdr.bak"
-    if not dst.exists():
-        write_bytes_atomic(dst, data)
-        print(f"WBI header backup saved to {dst} (512 bytes, sha256={sha256(data)})")
-    else:
-        existing = dst.read_bytes()
-        if existing == data:
-            print(f"WBI header backup already preserved at {dst} (verified identical)")
-        else:
-            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-            alt = STATE_DIR / f"wbi_hdr.{stamp}.bak"
-            write_bytes_atomic(alt, data)
-            print(
-                f"WARNING: existing {dst} differs from camera WBI2 header; "
-                f"saved new copy to {alt} (sha256={sha256(data)})"
-            )
+    save_wbi_backup_bytes(data, state_dir=state_dir)
     remove_device_file(session, WBI_TMP_BACKUP_PATH)
 
 
@@ -809,7 +1129,9 @@ def run_write(
     before = read_ap(session)
     before_hash = sha256(before)
     state = ap_state(before, patch_map)
-    print(f"before appFw: {len(before)} bytes sha256={before_hash} state={state}")
+    before_profile = camera_profile(before, patch_map)
+    print(f"before appFw: {len(before)} bytes sha256={before_hash} state={state} "
+          f"profile={before_profile}")
     effective_map = patch_map
     if state == "mixed":
         print("WARNING: detected mixed patch window state (likely interrupted two-stage write):")
@@ -817,6 +1139,7 @@ def run_write(
         print(f"Proceeding to converge appFw.so cleanly via mode={mode} (no --force required)")
     elif state == "unknown":
         print_window_mismatch(before, patch_map)
+        print(f"accepted sources: {describe(patch_map)}")
         if len(before) != patch_map["target"]["binary_size"]:
             attempt.update(
                 {"status": "aborted_size_mismatch", "observed_ap_sha256": before_hash}
@@ -871,7 +1194,8 @@ def run_write(
         after_hash = sha256(after)
         after_state = ap_state(after, effective_map)
 
-    print(f"after appFw:  {len(after)} bytes sha256={after_hash} state={after_state}")
+    print(f"after appFw:  {len(after)} bytes sha256={after_hash} state={after_state} "
+          f"profile={camera_profile(after, patch_map)}")
 
     if fields.get("RESULT") != "OK" or after_state != expected_state:
         reason = fields.get("reason", "")
@@ -962,7 +1286,7 @@ def run_write(
             f"persistent bootstrap readback OK: {len(pilot)} bytes sha256={sha256(pilot)}"
         )
 
-    record_camera_state(effective_map, mode, before_hash, after_hash, result, attempt)
+    record_camera_state(effective_map, mode, before_hash, after_hash, result, attempt, profile=before_profile)
     remove_result_if_matches(session, result)
     pull_wbi_backup(session)
     if mode == "write":
@@ -1313,6 +1637,7 @@ def main() -> int:
         import prepare_ap
 
         patch_map = load_map()
+        configure_ap(patch_map, args.writer)
         pilot = load_pilot(patch_map, allow_custom_pilot=explicit_pilot)
         writer = load_writer(patch_map, require_hardened=True)
         cr = load_transport(paths.transport_root)
@@ -1343,6 +1668,7 @@ def main() -> int:
         return 0
 
     patch_map = load_map()
+    runtime = configure_ap(patch_map, args.writer)
     # Enforce hardened writer (atomic renameat for pilot.so, 2-stage barrier, WBI clear on restore)
     # on all active flash operations (never allow O_TRUNC upstream writer on --update-pilot / --install / --restore).
     needs_hardened = bool(
@@ -1366,10 +1692,14 @@ def main() -> int:
         f"target: {patch_map['target'].get('model', 'unknown')} "
         f"firmware {patch_map['target'].get('firmware', 'unknown')} /usr/lib/appFw.so"
     )
+    print(f"model: {runtime['model_id']}  DSO: {runtime['dso_path']}  "
+          f"module tag: {runtime['module_model_symbol']}")
     if patch_map.get("patches"):
         windows = iter_patch_windows(patch_map)
         print(f"baseline windows sha256: {sha256(b''.join(orig for _, _, orig, _ in windows))}")
         print(f"patched  windows sha256: {sha256(b''.join(tgt for _, _, _, tgt in windows))}")
+    if patch_map.get("accepted_sources"):
+        print(f"accepted sources: {describe(patch_map)}")
     if writer is not None:
         tag = "hardened-v2" if b"pilot_ap_hardened_v2\0" in writer else "upstream-v1"
         print(f"AP writer ({tag}): {len(writer)} bytes sha256={sha256(writer)}")
@@ -1396,7 +1726,12 @@ def main() -> int:
                     clean_pilot = None
             clean_plan = plan_from_config(patch_map) if staged["plan"] is not None else None
             clean_owned_files(
-                session, writer, clean_pilot, clean_plan, allow_foreign=bool(args.clean_foreign)
+                session,
+                writer,
+                clean_pilot,
+                clean_plan,
+                allow_foreign=bool(args.clean_foreign),
+                state_dir=STATE_DIR,
             )
             return 0
         if args.update_pilot:

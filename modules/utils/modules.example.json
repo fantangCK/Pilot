@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "modules": [
+    {
+      "name": "pilot_menu_ui.so",
+      "title": "Pilot Menu",
+      "enabled": true
+    },
+    {
+      "name": "pilot_utils.so",
+      "title": "Pilot Utils",
+      "description": "Dust Curtain, FTP, Cine EI, Flexible Exposure, Custom 5/6 Creative Looks (ST), and SD speed check bypass.",
+      "enabled": true
+    }
+  ]
+}

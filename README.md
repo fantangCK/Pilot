@@ -1,57 +1,91 @@
-# Pilot
+<p align="center">
+  <img src="docs/assets/pilot-hero.jpg" alt="Pilot" width="100%" />
+</p>
 
-English · [中文](README.zh-CN.md)
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/GPLv3-52788A?label=license&labelColor=26292b&style=flat" alt="License: GPL v3" /></a>
+  &nbsp;
+  <a href="docs/USAGE.md"><img src="https://img.shields.io/badge/BIONZ_XR-986D50?label=platform&labelColor=26292b&style=flat" alt="Platform: BIONZ XR" /></a>
+  &nbsp;
+  <a href="https://github.com/Himpq/Pilot/releases"><img src="https://img.shields.io/github/downloads/Himpq/Pilot/total?label=downloads&labelColor=26292b&color=527E70&style=flat" alt="Downloads" /></a>
+  &nbsp;
+  <a href="https://github.com/Himpq/Pilot/stargazers"><img src="https://img.shields.io/github/stars/Himpq/Pilot?label=stars&labelColor=26292b&color=94835B&style=flat" alt="GitHub stars" /></a>
+</p>
 
-[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
-[![Platform](https://img.shields.io/badge/Platform-AArch64%20%2F%20BIONZ%20XR-blue)](docs/USAGE.md)
+<p align="center">
+  <strong>A modular extension framework for Sony cameras.</strong>
+</p>
 
-Pilot is a modular extension framework for Sony cameras. It supports runtime access to AP / CP memory, writing to code regions, and loading feature modules from the SD card.
+<p align="center">
+  Pilot supports runtime access to AP / CP memory, writing to code regions, and loading feature modules from the SD card.
+</p>
 
-<table>
-  <tr>
-    <td width="50%"><img width="100%" alt="Pilot Manager GUI" src="gui/assets/market.png" /></td>
-    <td width="50%"><img width="100%" alt="De-Squeeze live view" src="modules/desqueeze/assets/desqueeze_view.png" /></td>
-  </tr>
-  <tr>
-    <td width="50%"><img width="100%" alt="Video Mode menu" src="docs/assets/screenshots/videoMode_menu.png" /></td>
-    <td width="50%"><img width="100%" alt="Live view waveform" src="docs/assets/screenshots/canvas_waveform_v2.png" /></td>
-  </tr>
-</table>
+<p align="center">
+  <strong><a href="docs/USAGE.md">Usage</a> · <a href="docs/DEVELOPMENT.md">Development</a> · <a href="docs/PORTING.md">Porting</a> · <a href="NOTICE.md">Research Credits</a></strong>
+  &nbsp; | &nbsp;
+  English · <a href="README.zh-CN.md">中文</a>
+</p>
 
-## Modules
-
-ABI 2 · A6700 FW 2.00 — see [modules/README.md](modules/README.md) for load order & build details, and [community.json](community.json) for community ports & modules.
-
-| Module | Description | Release |
-|---|---|---|
-| [menu_ui](modules/menu_ui/) | Camera menu entry, module list & state | [v0.3.0](https://github.com/Himpq/Pilot/releases/tag/menu-ui-v0.3.0) |
-| [desqueeze](modules/desqueeze/) | Hardware VDF anamorphic de-squeeze (7× factors, LCD/EVF/HDMI) | [v0.1.0](https://github.com/Himpq/Pilot/releases/tag/desqueeze-v0.1.0) |
-| [pilot_canvas](modules/pilot_canvas/) | Native live-view canvas & real-time waveform | [v0.2.0](https://github.com/Himpq/Pilot/releases/tag/pilot-canvas-v0.2.0) |
-| [video_modes](modules/video_modes/) | Switcher: 2K / 4K / 5.76K OpenGate, 6K 420, 1080p oversampled | [v0.1.3-test.1](https://github.com/Himpq/Pilot/releases/tag/video-modes-v0.1.3-test.1) |
-| [pplut_still](modules/pplut_still/) | Picture Profile LUTs (PPLUT1–4) in still mode | [v0.1.0-test.1](https://github.com/Himpq/Pilot/releases/tag/pplut-still-v0.1.0-test.1) |
-| [shutter_angle](modules/shutter_angle/) | True shutter angle display & dial control (Movie / S&Q) | [v0.1.0-test.1](https://github.com/Himpq/Pilot/releases/tag/shutter-angle-v0.1.0-test.1) |
+---
 
 ## Features
 
-- **Module loading**: SD-card manifest (`/pilot/modules.json`) with dependency ordering.
-- **Memory ops**: AP/CP read/write via `PilotApi`, async UIPC v4 batching, CP alloc helpers.
-- **Hook SDK**: `sdk/pilot_general_hook.h` & `sdk/pilot_mod_util.h` for zero-boilerplate patching.
-- **Logging**: SD-card I/O plus isolated framework (`log`) and per-module (`mlog`) logs.
+<table>
+  <tr>
+    <td colspan="2">
+      <img src="docs/assets/pilot-features-osd.jpg" alt="Pilot OSD feature showcase" width="100%" />
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <strong>Video</strong><br />
+      <sub><a href="modules/video_modes/">OpenGate &amp; 6K recording</a> · <a href="modules/shutter_angle/">Shutter angle</a></sub>
+    </td>
+    <td width="50%">
+      <strong>Monitoring</strong><br />
+      <sub><a href="modules/desqueeze/">De-squeeze</a> · <a href="modules/pilot_canvas/">Live waveform</a> · <a href="modules/handheld_assist/">IBIS assist</a></sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <strong>Photo &amp; Utils</strong><br />
+      <sub><a href="modules/comp_photo/">Comp Photo</a> · <a href="modules/auto_recog/">Auto Subject Recognition</a> · <a href="https://github.com/zhuorantiancheng/a6700-precapture">Pre-Capture (Community)</a> · <a href="modules/pplut_still/">Still PPLUT</a> · <a href="modules/utils/">FL2/FL3 &amp; SD bypass</a> · <a href="filters/">Filters</a></sub>
+    </td>
+    <td width="50%">
+      <strong>System</strong><br />
+      <sub><a href="modules/menu_ui/">MenuUI</a> · <a href="modules/sigma_ui/">SigmaUI</a> · <a href="modules/sdb/">Wireless debug</a></sub>
+    </td>
+  </tr>
+</table>
+
+<p align="center">
+  <a href="modules/README.md">All modules</a> · <a href="community.json">Community modules</a> · <a href="https://github.com/Himpq/Pilot/releases">Downloads</a>
+</p>
 
 ## Discussion
 Feel free to open an issue to report bugs, suggest new ideas, or share your success stories. See [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) for PRs and adding your plugin to [community.json](community.json).
 
 ## Develop
 
+- **Module loading**: SD-card manifest (`/pilot/modules.json`) with dependency ordering and per-model isolation (`models.json` / `patch/pilot_model.h`).
+- **Memory ops**: AP/CP read/write via `PilotApi`, async UIPC v4 batching, CP alloc helpers.
+- **Hook & SDK**: `sdk/pilot_sdk.h`, `sdk/pilot_ap_hook.h`, `sdk/pilot_cpmem_alloc.h`, `sdk/pilot_pm_hook.h`, `sdk/pilot_general_hook.h`, and `sdk/pilot_mod_util.h` for safe patching and lifecycle management.
+- **Logging**: SD-card I/O plus isolated framework (`log`) and per-module (`mlog`) logs.
 - **SD-card loaded & crash-safe**: Only a minimal boot hook lives on the AP. Modules and `/pilot/modules.json` stay on the SD card—if a module misbehaves, pull the card or disable it in `modules.json` to recover without touching internal flash.
 - **RAM-only patching**: Modules patch AP/CP memory at runtime instead of baking feature changes into persistent firmware binaries, keeping installs clean and reversible.
-- **Wireless debugging (`sdb`)**: Run shell commands, push/pull SD card files, inspect logs, and access CP memory over Wi-Fi via `pilot_sdb` without repeated card swaps and cold reboots.  
----
-- [Installation & usage (Pilot Manager / CLI)](docs/USAGE.md)
-- [Module development & builds](docs/DEVELOPMENT.md) (中文)
-- [Porting to a new camera / firmware](docs/PORTING.md) (中文)
-- [General patch tools](tools/README.md) (中文)
-- [Download modules, Pilot Manager & framework](https://github.com/Himpq/Pilot/releases)
+- **Wireless debugging (`sdb`)**: Run shell commands, push/pull SD card files, inspect logs, and access AP/CP memory over Wi-Fi via [`pilot_sdb`](modules/sdb/) without repeated card swaps and cold reboots.
+
+## Camera Porting Status
+
+| Camera | FW | AP / CP | SDK Target | Modules |
+|---|---|---|---|---|
+| **α6700** | 2.00 | Verified | Ready | All official modules |
+| **α7C II** | 2.01 | Merged | Pending | Debugging the ported module |
+| **FX30** | 6.01 | Merged | Pending | `menu_ui` ported |
+
+We welcome all potential porting targets, as well as experienced enthusiasts, to join us in the process of porting modules to these devices.
+
+See [docs/PORTING.md](docs/PORTING.md) and [models.json](models.json) for target configs and porting details.
 
 ## Sponsors
 

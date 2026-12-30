@@ -16,10 +16,14 @@ LIBS=(-l:libpthread.so.0 -l:libdl.so.2 -l:libc.so.6 -lgcc)
     -c "$MOD/pilot_video_modes.c" -o "$TMP/pilot_video_modes.o"
 "$CC" "${COMMON[@]}" -I "$ROOT/patch" -I "$ROOT/sdk" \
     -c "$MOD/video_mode_patches.c" -o "$TMP/video_mode_patches.o"
+"$CC" "${COMMON[@]}" -I "$ROOT/patch" -I "$ROOT/sdk" -I "$ROOT/modules/menu_ui" \
+    -c "$MOD/og_playback.c" -o "$TMP/og_playback.o"
 
+"$CC" "${COMMON[@]}" -I "$ROOT/patch" -I "$ROOT/sdk" -I "$ROOT/modules/menu_ui" \
+    -c "$MOD/og_ddx.c" -o "$TMP/og_ddx.o"
 mkdir -p "$(dirname "$OUT")"
 "$CC" "${LINK[@]}" -Wl,-soname,pilot_video_modes.so \
-    -o "$OUT" "$TMP/pilot_video_modes.o" "$TMP/video_mode_patches.o" "${LIBS[@]}"
+    -o "$OUT" "$TMP/pilot_video_modes.o" "$TMP/video_mode_patches.o" "$TMP/og_playback.o" "$TMP/og_ddx.o" "${LIBS[@]}"
 
 ELF_HEADER="$(readelf -h "$OUT")"
 ELF_DYNAMIC="$(readelf -d "$OUT")"
@@ -27,5 +31,11 @@ ELF_SYMBOLS="$(readelf -sW "$OUT")"
 grep -q AArch64 <<<"$ELF_HEADER"
 if grep -q '(TEXTREL)' <<<"$ELF_DYNAMIC"; then exit 1; fi
 grep -q 'pilot_module_init' <<<"$ELF_SYMBOLS"
+verify=(python3 "$ROOT/tools/verify_module_release.py" video_modes "$OUT")
+if [[ -v PILOT_RELEASE_TAG ]]; then
+    "${verify[@]}" --release-tag "$PILOT_RELEASE_TAG"
+else
+    "${verify[@]}" --inspect
+fi
 sha256sum "$OUT"
 stat -c 'size_bytes=%s' "$OUT"

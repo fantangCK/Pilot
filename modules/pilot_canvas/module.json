@@ -1,9 +1,15 @@
 {
   "name": "pilot_canvas",
-  "description": "Live view native canvas engine with real-time waveform / scope overlay widgets",
-  "version": "0.3.0",
+  "description": "Live view native canvas engine with shared texture layers, UI-thread callbacks, and real-time waveform / scope overlay widgets",
+  "version": "0.5.0-fn60.1.cjk.3",
   "abi": 2,
-  "devices": ["a6700"],
-  "modules": ["pilot_canvas.so"],
-  "requires": ["pilot_menu_ui.so"]
+  "devices": [
+    "a6700"
+  ],
+  "modules": [
+    "pilot_canvas.so"
+  ],
+  "requires": [
+    "pilot_menu_ui.so"
+  ]
 }

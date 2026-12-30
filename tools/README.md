@@ -1,5 +1,7 @@
 # Pilot 通用补丁工具
 
+[English](README.en.md) · 中文
+
 公开代码与本机研究资料分开使用。Python 工具只依赖标准库，构建 RAM 模块时需要 AArch64 编译器和目标 sysroot。
 
 | 内容 | 位置 |
@@ -44,7 +46,7 @@ CP 地址是绝对地址，目前使用 SDK 支持的可写数据区。每项最
 
 ```sh
 python tools/pilot.py modules list --card D:/
-python tools/pilot.py modules deploy private/pilot_example.so --card D:/ --sha256 <模块SHA256> --backup-dir F:/PilotLocal/backups
+python tools/pilot.py modules deploy --model a6700 private/pilot_example.so --card D:/ --sha256 <模块SHA256> --backup-dir F:/PilotLocal/backups
 python tools/pilot.py logs --card D:/ --out F:/PilotLocal/logs/session-1
 ```
 

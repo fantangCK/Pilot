@@ -3,6 +3,7 @@ export interface CameraDevice {
   pnpId: string;
   status: string;
   modeHint: string;
+  matchedModelId?: string | null;
 }
 
 export interface SdCardInfo {
@@ -37,12 +38,28 @@ export interface PilotModuleItem {
   modifiedAt: string;
   hasModuleLog: boolean;
   moduleLogBytes: number;
+  version: string;
+  versionSource: string;
+  metaCaps: string;
+}
+
+export interface PilotModelProfile {
+  id: string;
+  camera: string;
+  firmware: string;
+  dsoSoname: string;
+  dsoPath: string;
+  moduleModelSymbol: string;
+  hasPatchMap: boolean;
+  hasPilotDso: boolean;
 }
 
 export interface ApPatchInfo {
   ready: boolean;
   model: string;
   firmware: string;
+  dsoSoname: string;
+  dsoPath: string;
   baselineSha256Short: string;
   patchedSha256Short: string;
   writerSize: number;
@@ -66,6 +83,8 @@ export interface PatchOverview {
   vendorRoot: string;
   pythonBin: string;
   pythonOk: boolean;
+  activeModelId: string;
+  models: PilotModelProfile[];
   ap: ApPatchInfo;
   uipc: UipcPatchInfo;
 }
@@ -92,6 +111,12 @@ export interface ModuleI18nText {
   description?: string;
 }
 
+export interface ModuleCompatRule {
+  minVersion: string;
+  reason: string;
+  i18n?: Record<string, string>;
+}
+
 export interface OfficialModuleEntry {
   id: string;
   name: string;
@@ -100,13 +125,18 @@ export interface OfficialModuleEntry {
   abi: number;
   devices: string[];
   modules: string[];
+  artifacts?: Record<string, string>;
   requires: string[];
+  compat?: Record<string, ModuleCompatRule>;
   repo: string;
   releases: string;
   downloadUrl?: string;
   sizeBytes?: number;
   sha256?: string;
   description: string;
+  downloadCount?: number;
+  previewUrl?: string;
+  releasedAt?: string;
   i18n?: Record<string, ModuleI18nText>;
 }
 
@@ -128,6 +158,7 @@ export interface CommunityModuleEntry {
   status: string;
   description: string;
   notes: string;
+  releasedAt?: string;
 }
 
 export interface CommunityPortEntry {
@@ -146,6 +177,7 @@ export interface CommunityPortEntry {
   cpUipc: string;
   status: string;
   description: string;
+  releasedAt?: string;
 }
 
 export interface CommunityCatalog {
@@ -158,8 +190,64 @@ export interface CommunityCatalog {
 }
 
 export interface ServiceDriverStatus {
-  status: "ok" | "conflict" | "missing" | string;
+  status: "ok" | "conflict" | "missing" | "absent" | "deviceError" | "mixed" | "unknown";
+  packageInstalled: boolean | null;
+  mscPresent: boolean | null;
+  mscService: string;
   service: string;
   helperAvailable: boolean;
   detail: string;
+}
+
+export interface GuiUpdateInfo {
+  currentVersion: string;
+  latestVersion: string;
+  hasUpdate: boolean;
+  releaseTag: string;
+  releaseUrl: string;
+  downloadUrl: string;
+  sha256: string;
+  sizeBytes: number;
+  notes: string;
+  canSelfUpdate: boolean;
+}
+
+export interface FilterCatalogEntry {
+  series?: string;
+  credits?: string;
+  id: string;
+  name: string;
+  author: string;
+  devices: string[];
+  tags: string[];
+  preview?: string;
+  previewDataUrl?: string;
+  featuredPreview?: { photographer?: string; license?: string; beforeDataUrl: string; afterDataUrl: string } | null;
+  files: {
+    unit01?: string;
+    unit0d?: string;
+    gamma?: string;
+  };
+  sha256: Record<string, string>;
+  description: string;
+  downloadCount?: number;
+  previewUrl?: string;
+  releasedAt?: string;
+  i18n?: Record<string, ModuleI18nText>;
+}
+
+export interface FilterCatalog {
+  source: string;
+  basePreviewDataUrl?: string;
+  basePhotographer?: string;
+  baseLicense?: string;
+  filters: FilterCatalogEntry[];
+  error: string;
+}
+
+export interface InstalledFilterItem {
+  name: string;
+  unit01?: string;
+  unit0d?: string;
+  gamma?: string;
 }

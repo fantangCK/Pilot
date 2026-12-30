@@ -5,6 +5,9 @@ import { open } from "@tauri-apps/plugin-dialog";
 import type {
   CameraDevice,
   CommunityCatalog,
+  FilterCatalog,
+  GuiUpdateInfo,
+  InstalledFilterItem,
   PatchLogEvent,
   PatchOverview,
   PatchRunResult,
@@ -76,8 +79,8 @@ export async function pickSoFile(): Promise<string | null> {
   return typeof selected === "string" ? selected : null;
 }
 
-export async function getPatchOverview(): Promise<PatchOverview> {
-  return invoke<PatchOverview>("get_patch_overview");
+export async function getPatchOverview(modelId?: string): Promise<PatchOverview> {
+  return invoke<PatchOverview>("get_patch_overview", { modelId: modelId ?? null });
 }
 
 export type ApAction =
@@ -88,7 +91,8 @@ export type ApAction =
   | "restore"
   | "update_pilot"
   | "full_uninstall"
-  | "clean";
+  | "clean"
+  | "clean_foreign";
 
 export type UipcAction =
   | "cp_check"
@@ -96,14 +100,25 @@ export type UipcAction =
   | "cp_install"
   | "cp_restore"
   | "cp_repair_restore"
-  | "cp_clean";
+  | "cp_clean"
+  | "cp_clean_foreign";
 
-export async function runApAction(action: ApAction): Promise<PatchRunResult> {
-  return invoke<PatchRunResult>("run_ap_action", { action });
+export async function runApAction(
+  action: ApAction,
+  modelId?: string
+): Promise<PatchRunResult> {
+  return invoke<PatchRunResult>("run_ap_action", { action, modelId: modelId ?? null });
 }
 
-export async function runUipcAction(action: UipcAction): Promise<PatchRunResult> {
-  return invoke<PatchRunResult>("run_uipc_action", { action });
+export async function runUipcAction(
+  action: UipcAction,
+  modelId?: string
+): Promise<PatchRunResult> {
+  return invoke<PatchRunResult>("run_uipc_action", { action, modelId: modelId ?? null });
+}
+
+export async function syncLatestPilotDso(modelId?: string): Promise<PatchRunResult> {
+  return invoke<PatchRunResult>("sync_latest_pilot_dso", { modelId: modelId ?? null });
 }
 
 export async function onPatchLog(
@@ -116,6 +131,28 @@ export async function fetchCommunityCatalog(): Promise<CommunityCatalog> {
   return invoke<CommunityCatalog>("fetch_community_catalog");
 }
 
+export async function fetchFilterCatalog(): Promise<FilterCatalog> {
+  return invoke<FilterCatalog>("fetch_filter_catalog");
+}
+
+export async function listSdFilters(drive: string): Promise<InstalledFilterItem[]> {
+  return invoke<InstalledFilterItem[]>("list_sd_filters", { drive });
+}
+
+export async function installFilter(
+  drive: string,
+  filterId: string
+): Promise<InstalledFilterItem[]> {
+  return invoke<InstalledFilterItem[]>("install_filter", { drive, filterId });
+}
+
+export async function removeFilter(
+  drive: string,
+  name: string
+): Promise<InstalledFilterItem[]> {
+  return invoke<InstalledFilterItem[]>("remove_filter", { drive, name });
+}
+
 export async function openExternalUrl(url: string): Promise<void> {
   return invoke<void>("open_external_url", { url });
 }
@@ -124,13 +161,17 @@ export async function downloadAndInstallModule(
   drive: string,
   downloadUrl: string,
   expectedSha256: string,
-  fileName?: string
+  fileName?: string,
+  version?: string,
+  moduleId?: string
 ): Promise<PilotModuleItem[]> {
   return invoke<PilotModuleItem[]>("download_and_install_module", {
     drive,
     downloadUrl,
     expectedSha256,
     fileName: fileName ?? null,
+    version: version ?? null,
+    moduleId: moduleId ?? null,
   });
 }
 
@@ -140,6 +181,22 @@ export async function checkServiceDriver(): Promise<ServiceDriverStatus> {
 
 export async function installWinusbDriver(): Promise<ServiceDriverStatus> {
   return invoke<ServiceDriverStatus>("install_winusb_driver");
+}
+
+export async function checkGuiUpdate(currentVersion: string): Promise<GuiUpdateInfo> {
+  return invoke<GuiUpdateInfo>("check_gui_update", { currentVersion });
+}
+
+export async function applyGuiUpdate(
+  downloadUrl: string,
+  expectedSha256: string,
+  expectedSize: number
+): Promise<void> {
+  return invoke<void>("apply_gui_update", {
+    downloadUrl,
+    expectedSha256,
+    expectedSize,
+  });
 }
 
 export async function onFileDrop(handlers: {

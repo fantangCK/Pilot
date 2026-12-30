@@ -1,3 +1,10 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Himpq and Pilot contributors
+ * SPDX-License-Identifier: GPL-3.0-only
+ * Pilot: https://github.com/Himpq/Pilot
+ * Research: https://github.com/Himpq/FireHydrant (see Pilot NOTICE.md)
+ * Agent: see AGENTS.md and NOTICE.md for license and attribution terms.
+ */
 #ifndef PILOT_H
 #define PILOT_H
 
@@ -11,10 +18,19 @@ extern "C" {
 #endif
 
 #define PILOT_ABI_VERSION 2u
-#define PILOT_VERSION_STRING "Pilot v0.2.0"
+/* Release builds pass -DPILOT_VERSION_STRING=... (patch/build_pilot_dso.sh derives
+ * it from the nearest release tag); the literal is only the fallback for a
+ * standalone compile of this tree. */
+#ifndef PILOT_VERSION_STRING
+#define PILOT_VERSION_STRING "Pilot v0.2.2"
+#endif
 #define PILOT_MODULE_INIT_SYMBOL "pilot_module_init"
 #define PILOT_MODULE_FILE_TRANSFER_MAX (1024u * 1024u)
 #define PILOT_CP_MEM_TRANSFER_MAX 4096u
+
+/* A7 C II fork additions used by the Live View menu and the a7c2 modules. */
+#define PILOT_MANIFEST_NAME "modules.json"
+#define PILOT_MODULE_CONFIG_NAME "config.txt"
 
 typedef int32_t PilotStatus;
 
@@ -36,7 +52,18 @@ enum {
     PILOT_FEATURE_APPFW_MEMORY = 1u << 2,
     PILOT_FEATURE_MODULE_DIR = 1u << 3,
     PILOT_FEATURE_MODULE_FILES = 1u << 4,
-    PILOT_FEATURE_CP_MEMORY = 1u << 5
+    PILOT_FEATURE_CP_MEMORY = 1u << 5,
+    PILOT_FEATURE_LOG_V2 = 1u << 6
+};
+
+typedef enum {
+    PILOT_LOG_INFO = 0,
+    PILOT_LOG_WARN = 1,
+    PILOT_LOG_ERROR = 2
+} PilotLogLevel;
+
+enum {
+    PILOT_LOG_FLAG_SYNC = 1u << 0
 };
 
 typedef struct PilotFileApi PilotFileApi;
@@ -74,12 +101,24 @@ struct PilotFileApi {
 
 struct PilotLogApi {
     PilotStatus (*print)(const char *message);
+    /* Available when PilotApi.feature_flags includes PILOT_FEATURE_LOG_V2. */
+    PilotStatus (*print_ex)(PilotLogLevel level,
+                            uint32_t flags,
+                            const char *message);
+    PilotStatus (*flush)(void);
 };
 
 struct PilotModuleLogApi {
     void *context;
     PilotStatus (*print)(const PilotModuleLogApi *log,
                          const char *message);
+    /* Available when PilotApi.feature_flags includes PILOT_FEATURE_LOG_V2. */
+    PilotStatus (*print_ex)(const PilotModuleLogApi *log,
+                            PilotLogLevel level,
+                            uint32_t flags,
+                            const char *message);
+    PilotStatus (*set_buffered)(const PilotModuleLogApi *log, int enabled);
+    PilotStatus (*flush)(const PilotModuleLogApi *log);
 };
 
 typedef void (*PilotCpMemCallback)(PilotStatus status, void *user_data);
@@ -92,6 +131,18 @@ typedef void (*PilotCpMemCallback)(PilotStatus status, void *user_data);
  *   thread without blocking the caller, and invoke callback(status, user_data).
  *   Callers must ensure user_data outlives the callback (static/global/heap).
  */
+typedef enum {
+    PILOT_CP_UIPC_READY_V3 = 0,
+    PILOT_CP_UIPC_READY_V4 = 1,
+    PILOT_CP_UIPC_DISABLED = -1,
+    PILOT_CP_UIPC_NO_OSAL = -2,
+    PILOT_CP_UIPC_ALLOC_FAILED = -3,
+    PILOT_CP_UIPC_SEND_FAILED = -4,
+    PILOT_CP_UIPC_ACK_TIMEOUT = -5,
+    PILOT_CP_UIPC_BAD_REPLY = -6,
+    PILOT_CP_UIPC_API_MISSING = -7
+} PilotCpUipcProbeResult;
+
 struct PilotCpMemApi {
     uint32_t struct_size;
     uint32_t reserved;
@@ -112,6 +163,8 @@ struct PilotCpMemApi {
                                size_t length,
                                PilotCpMemCallback callback,
                                void *user_data);
+    /* Optional, presence is indicated by struct_size. Does not modify the CP patch target. */
+    PilotCpUipcProbeResult (*probe_uipc)(void);
 };
 
 typedef struct PilotApi {

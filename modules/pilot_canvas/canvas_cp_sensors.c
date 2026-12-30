@@ -1,19 +1,26 @@
-/* CP RAM Live Sensor Readers (A6700 2.00):
- *   - OPD 12-bit linear 2D Bayer RGBY metering grid (0x015B6398 -> 3x 4KB DMA)
- *     calibrated with live CP White Balance R/B gains (0x016A4998 + 0x334/0x336)
+/* CP RAM Live Sensor Readers (per-target addresses via canvas_target_get()->cp):
+ *   - OPD 12-bit linear 2D Bayer RGBY metering grid (3x 4KB DMA)
+ *     calibrated with live CP White Balance R/B gains (+0x334/0x336)
  *     and exact Rec.709 (BT.709) / S-Log3 OETF transfer LUTs
- *   - Live lens actual focal length (0x016A4998 + 0x120, Sony dec16 float)
- *   - SyncRCCalc active sensor/output geometry fallback (0x01696490) */
+ *   - Live lens actual focal length (+0x120, Sony dec16 float)
+ *   - SyncRCCalc active sensor/output geometry fallback */
 
 #include "pilot_canvas_internal.h"
+#include "canvas_scope_trace.h"
+#include "canvas_target.h"
 
-#define CP_OPD_TABLE_VA      0x015B6398ull
-#define CP_OPD_ENTRY_STRIDE  0x70u
+#define CP_OPD_MAX_STRIDE    0x70u
 #define OPD_READ_BYTES       11264u /* max(32*352, 26*384) = 11,264 B (3 DMAs) */
+#define CP_UPM_MAX_LEN       0x240u
 
-#define CP_LENS_INFO_BASE_VA 0x016A4998ull
-#define CP_WB_GAIN_OFF       0x334ull /* u16 RawWbRGain, u16 RawWbBGain */
-#define CP_SYNCRC_GEOM_VA    0x01696490ull
+static PilotStatus opd_cp_read(u64 address, void *dst, size_t bytes)
+{
+    const uint64_t start_us = canvas_scope_trace_begin();
+    const uint64_t cpu_us = start_us ? canvas_scope_trace_thread_us() : 0;
+    PilotStatus rc = g_api->cp_mem->read(address, dst, bytes);
+    canvas_scope_trace_end("opd_cp_read", start_us, cpu_us, rc == PILOT_STATUS_OK ? (int)bytes : -(int)bytes);
+    return rc;
+}
 
 static u16 rd_u16(const u8 *b, u32 off)
 {
@@ -120,13 +127,17 @@ static int opd_refresh_table(void)
 {
     if (!g_api || !g_api->cp_mem || !g_api->cp_mem->read)
         return 0;
+    const CanvasCpOffsets *cp = canvas_target_get()->cp;
+    if (!cp || !cp->opd_table_va || !cp->opd_entry_stride ||
+        cp->opd_entry_stride > CP_OPD_MAX_STRIDE)
+        return 0;
     int any = 0;
     static const u32 slots[2] = { 0u, 2u };
     for (u32 s = 0; s < 2u; ++s) {
-        u8 ent[CP_OPD_ENTRY_STRIDE] = {0};
+        u8 ent[CP_OPD_MAX_STRIDE] = {0};
         u64 b0 = 0u, b1 = 0u;
-        if (g_api->cp_mem->read(CP_OPD_TABLE_VA + (u64)slots[s] * CP_OPD_ENTRY_STRIDE,
-                                ent, sizeof(ent)) == PILOT_STATUS_OK) {
+        if (opd_cp_read(cp->opd_table_va + (u64)slots[s] * cp->opd_entry_stride,
+                        ent, cp->opd_entry_stride) == PILOT_STATUS_OK) {
             u64 pa = rd_u64(ent, 0x58u);
             u32 sz = rd_u32(ent, 0x60u);
             if (pa && sz >= OPD_READ_BYTES) {
@@ -169,7 +180,7 @@ static void opd_try_switch_live_slot(void)
         if (!g_opd_cand_addr[i])
             continue;
         u8 probe[256] = {0};
-        if (g_api->cp_mem->read(g_opd_cand_addr[i] + 2048u, probe, sizeof(probe)) != PILOT_STATUS_OK)
+        if (opd_cp_read(g_opd_cand_addr[i] + 2048u, probe, sizeof(probe)) != PILOT_STATUS_OK)
             continue;
         u32 h = fnv1a_32(probe, sizeof(probe));
         hs[i] = h;
@@ -204,8 +215,12 @@ static void read_wb_gains_q8(u32 *r_q8, u32 *b_q8, u16 *raw_r_out, u16 *raw_b_ou
     if (!g_api || !g_api->cp_mem || !g_api->cp_mem->read)
         return;
 
+    const CanvasCpOffsets *cp = canvas_target_get()->cp;
+    if (!cp || !cp->lens_info_base_va)
+        return;
+
     u8 wbuf[4] = {0};
-    if (g_api->cp_mem->read(CP_LENS_INFO_BASE_VA + CP_WB_GAIN_OFF, wbuf, sizeof(wbuf)) !=
+    if (opd_cp_read(cp->lens_info_base_va + cp->wb_gain_off, wbuf, sizeof(wbuf)) !=
         PILOT_STATUS_OK)
         return;
 
@@ -276,7 +291,7 @@ int canvas_cp_read_opd(PilotOpdFrame *out, int gamma_mode, int wb_enable)
     u64 cur_addr = g_opd_cand_addr[g_opd_active];
     for (u32 off = 0u; off < OPD_READ_BYTES; off += 4096u) {
         u32 chunk = (OPD_READ_BYTES - off < 4096u) ? (OPD_READ_BYTES - off) : 4096u;
-        if (g_api->cp_mem->read(cur_addr + (u64)off, s_opd_span + off, chunk) !=
+        if (opd_cp_read(cur_addr + (u64)off, s_opd_span + off, chunk) !=
             PILOT_STATUS_OK)
             return 0;
     }
@@ -290,7 +305,7 @@ int canvas_cp_read_opd(PilotOpdFrame *out, int gamma_mode, int wb_enable)
                 cur_addr = g_opd_cand_addr[g_opd_active];
                 for (u32 off = 0u; off < OPD_READ_BYTES; off += 4096u) {
                     u32 chunk = (OPD_READ_BYTES - off < 4096u) ? (OPD_READ_BYTES - off) : 4096u;
-                    if (g_api->cp_mem->read(cur_addr + (u64)off, s_opd_span + off, chunk) !=
+                    if (opd_cp_read(cur_addr + (u64)off, s_opd_span + off, chunk) !=
                         PILOT_STATUS_OK)
                         return 0;
                 }
@@ -301,6 +316,8 @@ int canvas_cp_read_opd(PilotOpdFrame *out, int gamma_mode, int wb_enable)
         g_opd_stale_cnt = 0u;
     }
 
+    const uint64_t decode_us = canvas_scope_trace_begin();
+    const uint64_t decode_cpu = decode_us ? canvas_scope_trace_thread_us() : 0;
     static int s_is_48x26 = -1;
     u64 e352 = 0u, e384 = 0u;
     int next_48 = detect_opd_is_48x26(s_opd_span, s_is_48x26 < 0 ? 0 : s_is_48x26, &e352, &e384);
@@ -395,6 +412,7 @@ int canvas_cp_read_opd(PilotOpdFrame *out, int gamma_mode, int wb_enable)
     }
 
     out->valid = 1;
+    canvas_scope_trace_end("opd_decode", decode_us, decode_cpu, (int)out->rows);
     return 1;
 }
 
@@ -421,8 +439,12 @@ int canvas_cp_read_focal_mm10_zpos(u32 *out_mm10, u16 *out_zpos)
     if (!out_mm10 || !g_api || !g_api->cp_mem || !g_api->cp_mem->read)
         return 0;
 
+    const CanvasCpOffsets *cp = canvas_target_get()->cp;
+    if (!cp || !cp->lens_info_base_va)
+        return 0;
+
     u8 fbuf[6] = {0};
-    if (g_api->cp_mem->read(CP_LENS_INFO_BASE_VA + 0x11Eull, fbuf, sizeof(fbuf)) !=
+    if (g_api->cp_mem->read(cp->lens_info_base_va + 0x11Eull, fbuf, sizeof(fbuf)) !=
         PILOT_STATUS_OK)
         return 0;
 
@@ -474,8 +496,12 @@ int canvas_cp_read_sync_geom(char *out, size_t out_sz)
         return 0;
     out[0] = '\0';
 
+    const CanvasCpOffsets *cp = canvas_target_get()->cp;
+    if (!cp || !cp->syncrc_geom_va)
+        return 0;
+
     u8 blk[20] = {0};
-    if (g_api->cp_mem->read(CP_SYNCRC_GEOM_VA, blk, sizeof(blk)) != PILOT_STATUS_OK)
+    if (g_api->cp_mem->read(cp->syncrc_geom_va, blk, sizeof(blk)) != PILOT_STATUS_OK)
         return 0;
     u32 in_w  = rd_u16(blk, 0x00);
     u32 in_h  = rd_u16(blk, 0x02);
@@ -501,8 +527,6 @@ int canvas_cp_read_sync_geom(char *out, size_t out_sz)
  *       entry 2 (+0x166 raw_ad, +0x168 halfC = (C+20)*2): CMOS Imager temp
  *       entries 0/1/3/6/8 (+0x152/+0x15C/+0x170/+0x18E/+0x1A2): body NTC AD
  *       entry 9 (+0x1AE halfC = (C+20)*2): InfoLITHIUM battery temp */
-#define CP_UPM_TELEM_VA   0x011C6964ull
-#define CP_UPM_TELEM_LEN  0x240u
 
 static int16_t ntc_ad_to_c10(u16 ad)
 {
@@ -537,8 +561,14 @@ int canvas_cp_read_telemetry(PilotTelemetry *out)
     if (!g_api || !g_api->cp_mem || !g_api->cp_mem->read)
         return 0;
 
-    u8 blk[CP_UPM_TELEM_LEN];
-    if (g_api->cp_mem->read(CP_UPM_TELEM_VA, blk, sizeof(blk)) != PILOT_STATUS_OK)
+    const CanvasCpOffsets *cp = canvas_target_get()->cp;
+    if (!cp || !cp->upm_telem_va || !cp->upm_telem_len ||
+        cp->upm_telem_len > CP_UPM_MAX_LEN)
+        return 0;
+
+    u8 blk[CP_UPM_MAX_LEN];
+    memset(blk, 0, sizeof(blk));
+    if (g_api->cp_mem->read(cp->upm_telem_va, blk, cp->upm_telem_len) != PILOT_STATUS_OK)
         return 0;
 
     /* Battery % (+0x038) and USB-PD supply (+0x01C / +0x01E) */

@@ -16,6 +16,44 @@ pilot_output=${PILOT_OUT:-$pilot_root/build/$pilot_soname}
 pilot_build=$(mktemp -d /tmp/pilot-dso-build.XXXXXX)
 trap 'rm -rf "$pilot_build"' EXIT
 
+# The menu shows PilotApi.version_string, which used to be a literal in pilot.h.
+# A release binary therefore reported whatever the literal said when it was
+# built: the v0.2.2 asset announced "Pilot v0.2.0" for three days and only a
+# hand-edited literal fixed it.  Stamp the string from the release tag instead so
+# it cannot drift from the tarball it ships in.  A tree without a tag (a fork, a
+# CI checkout, a patch-version checkout) keeps the literal in pilot.h, which is
+# always editable on the branch that ships the release.
+pilot_version_literal=$(sed -n 's/^#define PILOT_VERSION_STRING "\(.*\)"$/\1/p' "$pilot_root/patch/pilot.h")
+pilot_version_string=$pilot_version_literal
+pilot_version_source="patch/pilot.h literal"
+if [ "${PILOT_VERSION:-}" != "" ]; then
+    pilot_version_string=$PILOT_VERSION
+    pilot_version_source="PILOT_VERSION"
+elif git -C "$pilot_root" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    pilot_tag=$(git -C "$pilot_root" tag --points-at HEAD --sort=-v:refname 'v[0-9]*.[0-9]*.[0-9]*' 2>/dev/null | sed -n '1p' || true)
+    if [ -z "$pilot_tag" ]; then
+        pilot_tag=$(git -C "$pilot_root" describe --tags --abbrev=0 2>/dev/null || true)
+    fi
+    if [[ "$pilot_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        pilot_version_string="Pilot $pilot_tag"
+        pilot_version_source="tag $pilot_tag"
+    elif [ "$pilot_tag" != "" ]; then
+        echo "Pilot version: latest tag $pilot_tag is not a core vN.N.N release; keeping the pilot.h literal" >&2
+    fi
+fi
+if [ -z "$pilot_version_string" ]; then
+    echo "Pilot version: failed to determine PILOT_VERSION_STRING" >&2
+    exit 1
+fi
+pilot_version_define="-DPILOT_VERSION_STRING=\"$pilot_version_string\""
+pilot_extra_cflags=()
+if [ "${PILOT_ENABLE_EARLY_DEBUG:-0}" = "1" ]; then
+    pilot_extra_cflags+=(-DPILOT_ENABLE_EARLY_DEBUG=1)
+fi
+if [ "${PILOT_ENABLE_BOOT_TIMING:-0}" = "1" ]; then
+    pilot_extra_cflags+=(-DPILOT_ENABLE_BOOT_TIMING=1)
+fi
+
 for pilot_input in \
     "$pilot_root/patch/pilot_entry.c" \
     "$pilot_root/patch/pilot_fsys.c" \
@@ -25,17 +63,22 @@ for pilot_input in \
     "$pilot_root/patch/pilot_cp_mem.c" \
     "$pilot_root/patch/pilot_module_dir.c" \
     "$pilot_root/patch/pilot_module_files.c" \
+    "$pilot_root/patch/pilot_internal_mod.c" \
     "$pilot_root/patch/pilot_modules.c"; do
     pilot_object="$pilot_build/$(basename "${pilot_input%.c}").o"
     "$pilot_cc" --sysroot="$pilot_sysroot" \
         -std=c11 -O2 -march=armv8-a -mno-outline-atomics \
-        -fno-stack-protector -fPIC -fvisibility=hidden \
-        -Wall -Wextra -Werror -D"$pilot_build_macro" \
+        -fno-stack-protector -fno-asynchronous-unwind-tables -fno-unwind-tables \
+        -ffunction-sections -fdata-sections -fPIC -fvisibility=hidden \
+        -Wall -Wextra -Werror -D"$pilot_build_macro" "$pilot_version_define" \
+        "${pilot_extra_cflags[@]}" \
         -c "$pilot_input" -o "$pilot_object"
 done
 
+# Keep all model DSOs well within the 64 KiB staging limit.
+link_flags=(-Wl,--gc-sections -Wl,-s -Wl,-z,max-page-size=4096 -Wl,-z,common-page-size=4096)
 mkdir -p "$(dirname "$pilot_output")"
-"$pilot_cc" --sysroot="$pilot_sysroot" -shared -nostdlib \
+"$pilot_cc" --sysroot="$pilot_sysroot" -shared -nostdlib "${link_flags[@]}" \
     -Wl,-soname,"$pilot_soname" -Wl,--no-undefined -Wl,--no-as-needed \
     -L"$pilot_sysroot/lib" -o "$pilot_output" "$pilot_build"/*.o \
     -lgcc -l:libdl.so.2 -l:libpthread.so.0 -l:libc.so.6
@@ -57,5 +100,6 @@ if command -v readelf >/dev/null 2>&1; then
 fi
 
 echo "Pilot model=$pilot_model soname=$pilot_soname"
+echo "Pilot version: $pilot_version_string (from $pilot_version_source)"
 sha256sum "$pilot_output"
 stat -c 'size_bytes=%s' "$pilot_output"

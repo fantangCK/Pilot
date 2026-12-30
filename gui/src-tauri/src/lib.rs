@@ -1,15 +1,19 @@
 mod camera;
 mod community;
 mod driver;
+mod filters;
 mod patcher;
 mod sdcard;
+mod updater;
 
 use camera::{CameraDevice, SdCardInfo};
 use community::CommunityCatalog;
 use driver::ServiceDriverStatus;
+use filters::{FilterCatalog, InstalledFilterItem};
 use patcher::{PatchOverview, PatchRunResult};
 use sdcard::PilotModuleItem;
 use std::process::Command;
+use updater::GuiUpdateInfo;
 
 #[tauri::command]
 async fn scan_sd_cards() -> Vec<SdCardInfo> {
@@ -78,26 +82,53 @@ fn open_in_explorer(path: String) -> Result<(), String> {
             .spawn()
             .map_err(|e| format!("打开资源管理器失败: {e}"))?;
     }
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("open")
+            .arg(&path)
+            .spawn()
+            .map_err(|e| format!("打开访达失败: {e}"))?;
+    }
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    let _ = path;
     Ok(())
 }
 
 #[tauri::command]
-async fn get_patch_overview() -> PatchOverview {
-    tauri::async_runtime::spawn_blocking(patcher::get_patch_overview)
+async fn get_patch_overview(model_id: Option<String>) -> PatchOverview {
+    tauri::async_runtime::spawn_blocking(move || patcher::get_patch_overview(model_id))
         .await
         .expect("patch overview task failed")
 }
 
 #[tauri::command]
-async fn run_ap_action(app: tauri::AppHandle, action: String) -> Result<PatchRunResult, String> {
-    tauri::async_runtime::spawn_blocking(move || patcher::run_ap_action(&app, &action))
+async fn run_ap_action(
+    app: tauri::AppHandle,
+    action: String,
+    model_id: Option<String>,
+) -> Result<PatchRunResult, String> {
+    tauri::async_runtime::spawn_blocking(move || patcher::run_ap_action(&app, &action, model_id))
         .await
         .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-async fn run_uipc_action(app: tauri::AppHandle, action: String) -> Result<PatchRunResult, String> {
-    tauri::async_runtime::spawn_blocking(move || patcher::run_uipc_action(&app, &action))
+async fn run_uipc_action(
+    app: tauri::AppHandle,
+    action: String,
+    model_id: Option<String>,
+) -> Result<PatchRunResult, String> {
+    tauri::async_runtime::spawn_blocking(move || patcher::run_uipc_action(&app, &action, model_id))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn sync_latest_pilot_dso(
+    app: tauri::AppHandle,
+    model_id: Option<String>,
+) -> Result<PatchRunResult, String> {
+    tauri::async_runtime::spawn_blocking(move || patcher::sync_latest_pilot_dso(&app, model_id))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -107,6 +138,34 @@ async fn fetch_community_catalog() -> CommunityCatalog {
     tauri::async_runtime::spawn_blocking(community::fetch_community_catalog)
         .await
         .expect("community catalog task failed")
+}
+
+#[tauri::command]
+async fn fetch_filter_catalog() -> FilterCatalog {
+    tauri::async_runtime::spawn_blocking(filters::fetch_filter_catalog)
+        .await
+        .expect("filter catalog task failed")
+}
+
+#[tauri::command]
+async fn list_sd_filters(drive: String) -> Result<Vec<InstalledFilterItem>, String> {
+    tauri::async_runtime::spawn_blocking(move || filters::list_sd_filters(&drive))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn install_filter(drive: String, filter_id: String) -> Result<Vec<InstalledFilterItem>, String> {
+    tauri::async_runtime::spawn_blocking(move || filters::install_filter(&drive, &filter_id))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn remove_filter(drive: String, name: String) -> Result<Vec<InstalledFilterItem>, String> {
+    tauri::async_runtime::spawn_blocking(move || filters::remove_filter(&drive, &name))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -120,6 +179,8 @@ async fn download_and_install_module(
     download_url: String,
     expected_sha256: String,
     file_name: Option<String>,
+    version: Option<String>,
+    module_id: Option<String>,
 ) -> Result<Vec<PilotModuleItem>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         community::download_and_install_module(
@@ -127,6 +188,8 @@ async fn download_and_install_module(
             &download_url,
             &expected_sha256,
             file_name.as_deref(),
+            version.as_deref(),
+            module_id.as_deref(),
         )
     })
     .await
@@ -147,6 +210,27 @@ async fn install_winusb_driver() -> Result<ServiceDriverStatus, String> {
         .map_err(|e| e.to_string())?
 }
 
+#[tauri::command]
+async fn check_gui_update(current_version: String) -> Result<GuiUpdateInfo, String> {
+    tauri::async_runtime::spawn_blocking(move || updater::check_gui_update(&current_version))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn apply_gui_update(
+    app: tauri::AppHandle,
+    download_url: String,
+    expected_sha256: String,
+    expected_size: u64,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        updater::apply_gui_update(&app, &download_url, &expected_sha256, expected_size)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -164,11 +248,18 @@ pub fn run() {
             get_patch_overview,
             run_ap_action,
             run_uipc_action,
+            sync_latest_pilot_dso,
             fetch_community_catalog,
+            fetch_filter_catalog,
+            list_sd_filters,
+            install_filter,
+            remove_filter,
             open_external_url,
             download_and_install_module,
             check_service_driver,
             install_winusb_driver,
+            check_gui_update,
+            apply_gui_update,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Pilot Manager");

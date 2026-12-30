@@ -15,6 +15,26 @@ sys.path.insert(0, str(PATCH_DIR))
 import cp_flash as cp  # noqa: E402
 
 
+class A7C2Tests(unittest.TestCase):
+    def _spec(self):
+        return cp.load_config(PATCH_DIR.parent / "targets" / "a7c2" / "patch.json")
+
+    def test_three_window_plan_is_accepted(self):
+        spec = self._spec()
+        windows = cp.iter_cp_windows(spec)
+        self.assertEqual([(wid, off, len(before)) for wid, off, before, _ in windows],
+                         [("readonly-exec-flag", 0x4EC, 4),
+                          ("receiver-hook", 0x3ABB0A, 4),
+                          ("uipc-v4-handler", 0xB5BEA4, 900)])
+        plan = cp.build_cp_plan(spec)
+        self.assertTrue(cp.is_valid_cp_plan(plan))
+
+    def test_unknown_action_is_rejected_before_camera_access(self):
+        spec = self._spec()
+        with self.assertRaisesRegex(ValueError, "unknown CP action"):
+            cp.run(None, spec, "typo", None)
+
+
 def make_test_spec(img_size: int = 4096):
     w0_b = bytes.fromhex("307818b1")
     w0_a = bytes.fromhex("6af389b7")
@@ -220,10 +240,37 @@ class CpOnCameraTests(unittest.TestCase):
         sess.files[cp.FLASH_FILES["result_tmp"]] = b""
         cp.clean_owned_files(sess, self.writer, self.plan)
         self.assertNotIn(cp.FLASH_FILES["result_tmp"], sess.files)
-        # Foreign file can be cleared via --clean-foreign escape hatch
+        # Normal --cp-clean must detect legacy CP staging and guide to cp-clean-foreign
+        sess_legacy = FakeSession(self.base)
+        sess_legacy.files[cp.LEGACY_STAGING[0]] = b"legacy-only-bytes"
+        with self.assertRaisesRegex(RuntimeError, "cp-clean-foreign --yes"):
+            cp.clean_owned_files(sess_legacy, self.writer, self.plan)
+        self.assertIn(cp.LEGACY_STAGING[0], sess_legacy.files)
+
+        # Foreign file requires state_dir and backs up all files (including legacy staging)
         sess.files[cp.FLASH_FILES["mode"]] = b"foreign-junk"
-        cp.clean_owned_files(sess, self.writer, self.plan, allow_foreign=True)
+        sess.files[cp.LEGACY_STAGING[0]] = b"legacy-staged-bytes"
+        with self.assertRaises(ValueError):
+            cp.clean_owned_files(sess, self.writer, self.plan, allow_foreign=True)
+        cp.run(sess, self.spec, "clean-foreign", self.state_dir)
         self.assertNotIn(cp.FLASH_FILES["mode"], sess.files)
+        self.assertNotIn(cp.LEGACY_STAGING[0], sess.files)
+        backups = list((self.state_dir / "cp-backups").glob("foreign-staging-*"))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual((backups[0] / "cpflash.mode").read_bytes(), b"foreign-junk")
+        self.assertEqual((backups[0] / "cpdelta-staged.so").read_bytes(), b"legacy-staged-bytes")
+
+        # Post-delete readback check must fail if deletion did not take effect
+        class StickyDeleteSession(FakeSession):
+            def jiritsu(self, cmd, data=b"", missing=False):
+                if cmd == 18:
+                    return b""
+                return super().jiritsu(cmd, data, missing=missing)
+
+        sticky = StickyDeleteSession(self.base)
+        sticky.files[cp.FLASH_FILES["mode"]] = b"check\n"
+        with self.assertRaisesRegex(RuntimeError, "still present on camera"):
+            cp.clean_owned_files(sticky, self.writer, self.plan)
 
     def test_09_cpload_session_context_manager_compatibility(self):
         # Verify real cpload_run.Session uses context manager (__enter__/__exit__) matching main()

@@ -9,6 +9,7 @@ pub struct CameraDevice {
     pub pnp_id: String,
     pub status: String,
     pub mode_hint: String,
+    pub matched_model_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -69,8 +70,24 @@ mod win32_fs {
     }
 }
 
+pub fn resolve_drive_root(drive: &str) -> std::path::PathBuf {
+    let trimmed = drive.trim().trim_end_matches(['\\', '/']);
+    if trimmed.is_empty() {
+        return std::path::PathBuf::new();
+    }
+    #[cfg(target_os = "windows")]
+    {
+        std::path::PathBuf::from(format!("{trimmed}\\"))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        std::path::PathBuf::from(trimmed)
+    }
+}
+
 fn inspect_sd_root(drive: &str, label: String, fs: String, total: u64, free: u64) -> SdCardInfo {
-    let root = format!("{drive}\\");
+    let root_path = resolve_drive_root(drive);
+    let root = root_path.to_string_lossy().to_string();
     let pilot_dir = Path::new(&root).join("pilot");
     let modules_json = pilot_dir.join("modules.json");
     let dcim_dir = Path::new(&root).join("DCIM");
@@ -173,7 +190,76 @@ pub fn scan_sd_cards() -> Vec<SdCardInfo> {
 
 #[cfg(not(target_os = "windows"))]
 pub fn scan_sd_cards() -> Vec<SdCardInfo> {
-    Vec::new()
+    let Ok(entries) = std::fs::read_dir("/Volumes") else {
+        return Vec::new();
+    };
+    let mut cards = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if std::fs::symlink_metadata(&path)
+            .map(|m| m.file_type().is_symlink())
+            .unwrap_or(true)
+        {
+            continue;
+        }
+        if !path.is_dir() {
+            continue;
+        }
+        let path_str = path.to_string_lossy().to_string();
+        let label = entry.file_name().to_string_lossy().to_string();
+
+        let (total_bytes, free_bytes) = Command::new("df")
+            .args(["-k", &path_str])
+            .output()
+            .ok()
+            .and_then(|o| {
+                if !o.status.success() {
+                    return None;
+                }
+                let text = String::from_utf8_lossy(&o.stdout);
+                let line = text.lines().nth(1)?;
+                let cols: Vec<&str> = line.split_whitespace().collect();
+                if cols.len() >= 4 {
+                    let total_kb: u64 = cols[1].parse().ok()?;
+                    let avail_kb: u64 = cols[3].parse().ok()?;
+                    Some((total_kb * 1024, avail_kb * 1024))
+                } else {
+                    None
+                }
+            })
+            .unwrap_or((0, 0));
+
+        let fs = Command::new("diskutil")
+            .args(["info", &path_str])
+            .output()
+            .ok()
+            .and_then(|o| {
+                if !o.status.success() {
+                    return None;
+                }
+                let text = String::from_utf8_lossy(&o.stdout);
+                for line in text.lines() {
+                    if let Some(rest) = line.trim().strip_prefix("Type (Bundle):") {
+                        return Some(rest.trim().to_string());
+                    }
+                    if let Some(rest) = line.trim().strip_prefix("File System Personality:") {
+                        return Some(rest.trim().to_string());
+                    }
+                }
+                None
+            })
+            .unwrap_or_default();
+
+        let fs_lower = fs.to_lowercase();
+        let has_pilot_or_dcim = path.join("pilot").is_dir() || path.join("DCIM").is_dir();
+        let is_card_fs = fs_lower.contains("exfat") || fs_lower.contains("fat");
+        if !is_card_fs && !has_pilot_or_dcim {
+            continue;
+        }
+
+        cards.push(inspect_sd_root(&path_str, label, fs, total_bytes, free_bytes));
+    }
+    cards
 }
 
 #[derive(Deserialize)]
@@ -237,17 +323,106 @@ pub fn scan_sony_cameras() -> Vec<CameraDevice> {
         .map(|it| {
             let name = it.name.unwrap_or_else(|| "Sony Camera".to_string());
             let pnp_class = it.pnp_class.unwrap_or_default();
+            let pnp_id = it.pnp_id.unwrap_or_default();
+            let matched_model_id = crate::patcher::infer_model_from_usb_name(&name);
             CameraDevice {
                 mode_hint: infer_usb_mode(&name, &pnp_class),
                 name,
-                pnp_id: it.pnp_id.unwrap_or_default(),
+                pnp_id,
                 status: it.status.unwrap_or_else(|| "OK".to_string()),
+                matched_model_id,
             }
         })
         .collect()
 }
 
 #[cfg(not(target_os = "windows"))]
+fn collect_sony_usb_nodes(val: &serde_json::Value, out: &mut Vec<CameraDevice>) {
+    match val {
+        serde_json::Value::Array(arr) => {
+            for item in arr {
+                collect_sony_usb_nodes(item, out);
+            }
+        }
+        serde_json::Value::Object(map) => {
+            let vendor = map
+                .get("vendor_id")
+                .or_else(|| map.get("USBDeviceKeyVendorID"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_lowercase();
+            if vendor.contains("0x054c") || vendor == "054c" {
+                let name = map
+                    .get("_name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("Sony Camera")
+                    .to_string();
+                let pid = map
+                    .get("product_id")
+                    .or_else(|| map.get("USBDeviceKeyProductID"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let pnp_id = if pid.is_empty() {
+                    "VID_054C".to_string()
+                } else {
+                    format!("VID_054C&PID_{}", pid.trim_start_matches("0x").to_uppercase())
+                };
+                let matched_model_id = crate::patcher::infer_model_from_usb_name(&name);
+                out.push(CameraDevice {
+                    mode_hint: infer_usb_mode(&name, ""),
+                    name,
+                    pnp_id,
+                    status: "OK".to_string(),
+                    matched_model_id,
+                });
+            }
+            if let Some(items) = map.get("_items") {
+                collect_sony_usb_nodes(items, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
 pub fn scan_sony_cameras() -> Vec<CameraDevice> {
-    Vec::new()
+    let out = match Command::new("system_profiler")
+        .args(["SPUSBHostDataType", "SPUSBDataType", "-json"])
+        .output()
+    {
+        Ok(o) if o.status.success() => o.stdout,
+        _ => return Vec::new(),
+    };
+    let Ok(json) = serde_json::from_slice::<serde_json::Value>(&out) else {
+        return Vec::new();
+    };
+    let mut cameras = Vec::new();
+    for report in ["SPUSBHostDataType", "SPUSBDataType"] {
+        collect_sony_usb_nodes(&json[report], &mut cameras);
+        if !cameras.is_empty() {
+            break;
+        }
+    }
+    cameras
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detects_sony_camera_on_both_usb_report_formats() {
+        for device in [
+            serde_json::json!({"_name":"ILCE-6700", "USBDeviceKeyVendorID":"0x054c", "USBDeviceKeyProductID":"0x0e76"}),
+            serde_json::json!({"_name":"ILCE-6700", "vendor_id":"0x054c (Sony)", "product_id":"0x0e76"}),
+        ] {
+            let tree = serde_json::json!([{"_items":[{"USBDeviceKeyVendorID":"0x0451", "_items":[device]}]}]);
+            let mut cameras = Vec::new();
+            collect_sony_usb_nodes(&tree, &mut cameras);
+            assert_eq!(cameras.len(), 1);
+            assert_eq!(cameras[0].name, "ILCE-6700");
+            assert_eq!(cameras[0].pnp_id, "VID_054C&PID_0E76");
+        }
+    }
 }

@@ -18,9 +18,11 @@ def sync(destination: Path, write=False):
     if not isinstance(files, list) or len(files) != len(set(files)):
         raise ValueError("invalid public source list")
     allowed_patch = {"patch/on_camera.py", "patch/on_camera_config.py", "patch/cp_flash.py",
+                     "patch/on_camera_profiles.py",
                      "patch/tests/test_cp_flash.py",
                      "patch/tests/test_on_camera_offline.py",
-                     "patch/tests/test_on_camera_hardening.py"}
+                     "patch/tests/test_on_camera_hardening.py",
+                     "models.json"}
     changes = []
     for relative in files:
         path = Path(relative)

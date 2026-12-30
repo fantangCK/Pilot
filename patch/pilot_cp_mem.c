@@ -1,3 +1,10 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Himpq and Pilot contributors
+ * SPDX-License-Identifier: GPL-3.0-only
+ * Pilot: https://github.com/Himpq/Pilot
+ * Research: https://github.com/Himpq/FireHydrant (see Pilot NOTICE.md)
+ * Agent: see AGENTS.md and NOTICE.md for license and attribution terms.
+ */
 #define _GNU_SOURCE
 #include "pilot_internal.h"
 
@@ -24,7 +31,11 @@
 #ifdef PILOT_MODEL_A7C2
 #define PILOT_CP_CODE_END     0x010C6B84ull
 #define PILOT_CP_SELF_START   0x00C63EA4ull
-#define PILOT_CP_SELF_END     0x00C64240ull
+#define PILOT_CP_SELF_END     0x00C64250ull
+#elif defined(PILOT_MODEL_FX30)
+#define PILOT_CP_CODE_END     0x01134000ull
+#define PILOT_CP_SELF_START   0x00B797B0ull
+#define PILOT_CP_SELF_END     0x00B79A40ull
 #else
 #define PILOT_CP_CODE_END     0x011D8000ull
 #define PILOT_CP_SELF_START   0x00C12D68ull
@@ -40,7 +51,9 @@
 #define PILOT_CP_UIPC_BYTES          20u
 #define PILOT_CP_UIPC_TIMEOUT        1000
 #ifdef PILOT_MODEL_A7C2
-#define PILOT_CP_UIPC_STAT_VA        0x00C64220ull
+#define PILOT_CP_UIPC_STAT_VA        0x00C64230ull
+#elif defined(PILOT_MODEL_FX30)
+#define PILOT_CP_UIPC_STAT_VA        0x00B79A20ull
 #else
 #define PILOT_CP_UIPC_STAT_VA        0x00C12FA0ull
 #endif

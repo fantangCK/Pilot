@@ -1,3 +1,10 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Himpq and Pilot contributors
+ * SPDX-License-Identifier: GPL-3.0-only
+ * Pilot: https://github.com/Himpq/Pilot
+ * Research: https://github.com/Himpq/FireHydrant (see Pilot NOTICE.md)
+ * Agent: see AGENTS.md and NOTICE.md for license and attribution terms.
+ */
 #ifndef PILOT_MODEL_H
 #define PILOT_MODEL_H
 
@@ -12,16 +19,32 @@
  * ILCE-7CM2, or use the default for the camera-verified ILCE-6700 build.
  */
 
-#if defined(PILOT_MODEL_A7C2) && defined(PILOT_MODEL_A6700)
+#if (defined(PILOT_MODEL_A7C2) + defined(PILOT_MODEL_A6700) + defined(PILOT_MODEL_FX30)) > 1
 #error "define exactly one PILOT_MODEL_* macro"
 #endif
 
-#if defined(PILOT_MODEL_A7C2)
+#if defined(PILOT_MODEL_FX30)
+
+#define PILOT_MODEL_ID "fx30"
+#define PILOT_MODEL_NAME "Sony ILME-FX30"
+#define PILOT_DSO_SONAME "pilot_fx30.so"
+#define PILOT_DSO_PATH "/usr/lib/pilot_fx30.so"
+#define PILOT_BOOT_TRACE_PATH "/tmp_wbshd/pilot-fx30-boot.bin"
+#define PILOT_MARKER_FN pilot_fx30_v1_marker
+#define PILOT_ON_MOUNT_FN pilot_fx30_v1_on_mount
+#define PILOT_GET_API_FN pilot_fx30_get_api
+#define PILOT_MODULE_MODEL_FN pilot_module_model_fx30
+#define PILOT_MARKER_SYMBOL "pilot_fx30_v1_marker"
+#define PILOT_ON_MOUNT_SYMBOL "pilot_fx30_v1_on_mount"
+#define PILOT_GET_API_SYMBOL "pilot_fx30_get_api"
+#define PILOT_MODULE_MODEL_SYMBOL "pilot_module_model_fx30"
+
+#elif defined(PILOT_MODEL_A7C2)
 
 #define PILOT_MODEL_ID "a7c2"
 #define PILOT_MODEL_NAME "Sony ILCE-7CM2 (A7C II)"
-#define PILOT_DSO_SONAME "pilot_a7c2.so"
-#define PILOT_DSO_PATH "/usr/lib/pilot_a7c2.so"
+#define PILOT_DSO_SONAME "pilot.so"
+#define PILOT_DSO_PATH "/usr/lib/pilot.so"
 #define PILOT_BOOT_TRACE_PATH "/tmp_wbshd/pilot-a7c2-boot.bin"
 #define PILOT_MARKER_FN pilot_a7c2_v1_marker
 #define PILOT_ON_MOUNT_FN pilot_a7c2_v1_on_mount
@@ -53,6 +76,6 @@
 
 /* Known model ids, used to name the offending body in a mismatch diagnostic. */
 #define PILOT_MODULE_MODEL_PREFIX "pilot_module_model_"
-#define PILOT_MODEL_IDS { "a6700", "a7c2", 0 }
+#define PILOT_MODEL_IDS { "a6700", "a7c2", "fx30", 0 }
 
 #endif

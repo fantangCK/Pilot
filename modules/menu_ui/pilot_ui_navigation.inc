@@ -53,9 +53,11 @@ static void pilot_293_ctrl_enter_hook(void *ctrl, const uint32_t *source)
     uint32_t source_id = source ? *source : SCREEN_NONE;
     if (g_pending_list_page) {
         pilot_apply_pending_list_page();
-    } else if (source_id == 0x292u && g_active_page != &g_pilot_root_page) {
-        /* Fresh entry from main menu (0x292): always reset to Pilot root. */
+    } else if (source_id == 0x292u &&
+               (g_active_page != &g_pilot_root_page || g_root_page_index != 0u)) {
+        /* Fresh entry from main menu (0x292): always reset to Pilot root page 0. */
         pilot_clear_list_return();
+        g_root_page_index = 0u;
         g_pending_list_page = &g_pilot_root_page;
         pilot_apply_pending_list_page();
     }

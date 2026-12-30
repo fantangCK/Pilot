@@ -1,0 +1,110 @@
+name: Build Pilot Manager (macOS)
+
+on:
+  workflow_dispatch:
+    inputs:
+      arch:
+        description: "Target macOS architecture"
+        required: true
+        default: "aarch64-apple-darwin"
+        type: choice
+        options:
+          - aarch64-apple-darwin
+          - x86_64-apple-darwin
+
+jobs:
+  build-macos:
+    runs-on: ${{ inputs.arch == 'aarch64-apple-darwin' && 'macos-latest' || 'macos-15-intel' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ inputs.arch }}
+
+      - name: Prepare embedded runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          RUNTIME_DIR="gui/src-tauri/runtime"
+          rm -rf "$RUNTIME_DIR"
+          mkdir -p "$RUNTIME_DIR/python" "$RUNTIME_DIR/pilot"
+
+          # Match the minimum macOS version in tauri.macos.conf.json.
+          clang -fobjc-arc -mmacosx-version-min=11.0 \
+            -framework Foundation -framework IOKit -framework IOUSBHost \
+            gui/src-tauri/mac_usb.m -o "$RUNTIME_DIR/pilot-usb"
+
+          # Download python-build-standalone (CPython 3.13)
+          PY_TAG="20241206"
+          PY_VER="3.13.1"
+          PY_ARCH="${{ inputs.arch }}"
+          PY_URL="https://github.com/astral-sh/python-build-standalone/releases/download/${PY_TAG}/cpython-${PY_VER}+${PY_TAG}-${PY_ARCH}-install_only.tar.gz"
+          curl -fL "$PY_URL" -o /tmp/python.tar.gz
+          tar -xzf /tmp/python.tar.gz -C "$RUNTIME_DIR/python" --strip-components=1
+
+          # Install Python dependencies
+          "$RUNTIME_DIR/python/bin/python3" -m pip install --no-cache-dir pyusb pycryptodomex libusb-package
+
+          # Copy libusb-1.0.dylib into runtime/python/lib for DYLD_LIBRARY_PATH
+          mkdir -p "$RUNTIME_DIR/python/lib"
+          DYLIB_PATH=$("$RUNTIME_DIR/python/bin/python3" -c "import libusb_package; print(libusb_package.get_library_path())")
+          cp "$DYLIB_PATH" "$RUNTIME_DIR/python/lib/libusb-1.0.dylib"
+
+          # Copy Pilot runtime files (matching package-portable.ps1)
+          cp -R tools "$RUNTIME_DIR/pilot/tools"
+          cp -R patch "$RUNTIME_DIR/pilot/patch"
+          cp -R targets "$RUNTIME_DIR/pilot/targets"
+          # The clean checkout has no local build/ directory.
+          MANIFEST=targets/a6700/pilot.json
+          DSO="$RUNTIME_DIR/pilot/build/pilot.so"
+          mkdir -p "$(dirname "$DSO")"
+          URL=$(jq -er '.download_url' "$MANIFEST")
+          TAG=$(jq -er '.release_tag' "$MANIFEST")
+          [[ "$URL" == "https://github.com/Himpq/Pilot/releases/download/$TAG/pilot.so" ]]
+          curl -fsSL --retry 3 "$URL" -o "$DSO"
+          [[ $(stat -f%z "$DSO") == "$(jq -er '.size_bytes' "$MANIFEST")" ]]
+          echo "$(jq -er '.sha256' "$MANIFEST")  $DSO" | shasum -a 256 -c -
+          cp models.json "$RUNTIME_DIR/pilot/models.json"
+          if [ -f community.json ]; then
+            cp community.json "$RUNTIME_DIR/pilot/community.json"
+          fi
+          find "$RUNTIME_DIR/pilot" -name "__pycache__" -type d -exec rm -rf {} +
+
+      - name: Install frontend dependencies
+        working-directory: gui
+        run: npm install --no-audit --no-fund
+
+      - name: Build Tauri macOS bundle
+        working-directory: gui
+        run: npm run tauri build -- --target ${{ inputs.arch }} --config src-tauri/tauri.macos.conf.json
+
+      - name: Verify packaged Pilot runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          apps=(gui/src-tauri/target/${{ inputs.arch }}/release/bundle/macos/*.app)
+          [[ ${#apps[@]} == 1 ]]
+          runtime="${apps[0]}/Contents/Resources/runtime"
+          cmp gui/src-tauri/runtime/pilot/build/pilot.so "$runtime/pilot/build/pilot.so"
+          test -f "$runtime/pilot/patch/pilot_ap_flash.so"
+          test -f "$runtime/pilot/patch/pilot_cp_flash.so"
+          test -f "$runtime/pilot/targets/a6700/patch.json"
+          test -f "$runtime/pilot/tools/pilot.py"
+          test -x "$runtime/python/bin/python3"
+          test -x "$runtime/pilot-usb"
+          echo "Verified bundled Pilot runtime for ${{ inputs.arch }}"
+
+      - name: Upload DMG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PilotManager-${{ inputs.arch }}
+          path: gui/src-tauri/target/${{ inputs.arch }}/release/bundle/dmg/*.dmg
+          if-no-files-found: error

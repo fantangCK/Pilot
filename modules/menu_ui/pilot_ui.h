@@ -2,6 +2,7 @@
 #define PILOT_UI_H
 
 #include "../../patch/pilot.h"
+#include "pilot_ui_registry.h"
 
 #include <dlfcn.h>
 #include <stddef.h>
@@ -104,59 +105,9 @@ static inline PilotStatus pilot_ui_clear_text(void)
 }
 
 /*
- * Declarative per-module option menu API exported by pilot_menu_ui.so.
- * Modules register an array of PilotUiOption entries at init time. When the
- * user selects that module in the Pilot menu, pilot_menu_ui opens 0x1C3
- * directly into an interactive option list (with the module's Enable toggle
- * as item 0, followed by the module's options and a Back item).
- * The caller owns the options array (static storage) for the module lifetime.
+ * Option / Menu / Localization / Description Registry APIs are defined in
+ * pilot_ui_registry.h (re-exported above for compatibility).
  */
-typedef enum {
-    PILOT_UI_OPT_BOOL = 0,
-    PILOT_UI_OPT_ENUM = 1,
-    PILOT_UI_OPT_ACTION = 2,
-    PILOT_UI_OPT_SUBMENU = 3
-} PilotUiOptionKind;
-
-typedef struct PilotUiOption {
-    const char *label;
-    PilotUiOptionKind kind;
-    int32_t value;
-    union {
-        const char *const *choices;
-        struct PilotUiOption *sub_options;
-    };
-    union {
-        size_t choice_count;
-        size_t sub_count;
-    };
-    const char *action_text;
-    void (*on_change)(struct PilotUiOption *opt, void *user);
-    void *user;
-} PilotUiOption;
-
-#define PILOT_UI_REGISTER_OPTIONS_SYMBOL "pilot_ui_register_options_v1"
-
-typedef PilotStatus (*PilotUiRegisterOptionsFn)(const char *module_name,
-                                                PilotUiOption *options,
-                                                size_t option_count);
-
-static inline PilotStatus pilot_ui_register_options(const char *module_name,
-                                                    PilotUiOption *options,
-                                                    size_t option_count)
-{
-    if (!module_name || !module_name[0] || (!options && option_count))
-        return PILOT_STATUS_INVALID_ARGUMENT;
-
-    union {
-        void *object;
-        PilotUiRegisterOptionsFn function;
-    } resolved;
-    resolved.object = dlsym(RTLD_DEFAULT, PILOT_UI_REGISTER_OPTIONS_SYMBOL);
-    if (!resolved.object)
-        return PILOT_STATUS_NOT_FOUND;
-    return resolved.function(module_name, options, option_count);
-}
 
 /*
  * Native modal Processing Dialog (screen 0x260 / scr7187_0004) exported by
@@ -224,54 +175,43 @@ static inline PilotStatus pilot_ui_set_rid_override(uint32_t rid,
 }
 
 /*
- * Query the active Menu UI language (0 = English, 1 = Simplified Chinese).
- * Falls back to 0 (English) when pilot_menu_ui.so is not loaded.
+ * Native Sony option-list group extension API exported by pilot_menu_ui.so.
+ * Appends virtual rows to a stock Sony option picker group (e.g. group 0x22
+ * Movie File Format) via the hooked accessor vtable without modifying static
+ * firmware tables or writing non-stock enums into Sony NVRAM.
  */
-#define PILOT_UI_GET_LANG_SYMBOL "pilot_ui_get_language_v1"
+#define PILOT_UI_REGISTER_NATIVE_OPT_EXT_SYMBOL "pilot_ui_register_native_option_ext_v1"
 
-enum {
-    PILOT_UI_LANG_EN = 0,
-    PILOT_UI_LANG_ZH = 1
-};
+typedef struct PilotUiNativeOptionExt {
+    uint32_t struct_size;
+    uint32_t group_id;
+    size_t extra_count;
+    const char *const *extra_labels;
+    const uint32_t *extra_values;
+    int (*is_visible)(size_t extra_idx, void *user);
+    int (*get_override_value)(uint32_t *out_value, void *user);
+    int (*on_apply)(uint32_t item_key, int is_extra, size_t extra_idx, void *user);
+    void *user;
+} PilotUiNativeOptionExt;
 
-typedef int (*PilotUiGetLangFn)(void);
+typedef PilotStatus (*PilotUiRegisterNativeOptExtFn)(
+    const PilotUiNativeOptionExt *spec);
 
-static inline int pilot_ui_get_language(void)
+static inline PilotStatus pilot_ui_register_native_option_ext(
+    const PilotUiNativeOptionExt *spec)
 {
-    union {
-        void *object;
-        PilotUiGetLangFn function;
-    } resolved;
-    resolved.object = dlsym(RTLD_DEFAULT, PILOT_UI_GET_LANG_SYMBOL);
-    if (!resolved.object)
-        return PILOT_UI_LANG_EN;
-    return resolved.function();
-}
-
-/*
- * Dynamically set or update a module's detail description text (0x1C3 page).
- * Pass desc == NULL or "" to clear the runtime override and restore config.json.
- * Updates immediately if the module's detail page is currently visible.
- */
-#define PILOT_UI_SET_MOD_DESC_SYMBOL "pilot_ui_set_module_desc_v1"
-
-typedef PilotStatus (*PilotUiSetModDescFn)(const char *module_name,
-                                           const char *desc);
-
-static inline PilotStatus pilot_ui_set_module_desc(const char *module_name,
-                                                   const char *desc)
-{
-    if (!module_name || !module_name[0])
+    if (!spec || spec->struct_size < sizeof(PilotUiNativeOptionExt) ||
+        spec->extra_count == 0u || !spec->extra_labels || !spec->extra_values)
         return PILOT_STATUS_INVALID_ARGUMENT;
 
     union {
         void *object;
-        PilotUiSetModDescFn function;
+        PilotUiRegisterNativeOptExtFn function;
     } resolved;
-    resolved.object = dlsym(RTLD_DEFAULT, PILOT_UI_SET_MOD_DESC_SYMBOL);
+    resolved.object = dlsym(RTLD_DEFAULT, PILOT_UI_REGISTER_NATIVE_OPT_EXT_SYMBOL);
     if (!resolved.object)
         return PILOT_STATUS_NOT_FOUND;
-    return resolved.function(module_name, desc);
+    return resolved.function(spec);
 }
 
 #ifdef __cplusplus
