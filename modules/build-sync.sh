@@ -24,7 +24,7 @@ esac
 out=${PILOT_SD_OUT:-local/device/sync/device}
 mkdir -p "$out"
 out=$(realpath "$out")
-for retired in pilot_desqueeze.so pilot_shutter_angle.so pilot_cine_ei.so pilot_cineei.so pilot_usb_storage.so modules/pilot_usb_storage pilot_lvframe.so modules/pilot_lvframe pilot_opengate.so pilot_stills.so stills.so pilot_adc14.so adc14.so hdos.so pilot_oversample.so; do
+for retired in pilot_desqueeze.so pilot_shutter_angle.so pilot_shutter_angle_ap.so pilot_cine_ei.so pilot_cineei.so pilot_usb_storage.so modules/pilot_usb_storage pilot_lvframe.so modules/pilot_lvframe pilot_opengate.so pilot_stills.so stills.so pilot_adc14.so adc14.so hdos.so pilot_oversample.so; do
     if [[ -e "$out/$retired" ]]; then
         echo "Retired module $retired in output; use a clean PILOT_SD_OUT directory" >&2
         exit 1

@@ -31,7 +31,7 @@ MENU_STRINGS = [
 
 SCAN_MODULES = [
     "sigma_ui", "menu_ui", "pilot_canvas", "video_modes", "live_nd",
-    "desqueeze", "utils", "multi_exp", "shutter_angle", "pplut_still",
+    "utils", "multi_exp", "pplut_still",
     "focus_stack", "handheld_assist", "cp_hdr", "hdr_merge", "6k", "3k_opengate",
     "pixel_shift_poc", "lcd_chart", "af_focus_priority",
 ]

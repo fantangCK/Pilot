@@ -39,11 +39,11 @@
   <tr>
     <td width="50%">
       <strong>视频录制</strong><br />
-      <sub><a href="modules/video_modes/">OpenGate 与 6K 录制</a> · <a href="modules/shutter_angle/">快门角度</a></sub>
+      <sub><a href="modules/video_modes/">OpenGate 与 6K 录制</a></sub>
     </td>
     <td width="50%">
       <strong>拍摄辅助</strong><br />
-      <sub><a href="modules/desqueeze/">反挤压</a> · <a href="modules/pilot_canvas/">实时波形</a> · <a href="modules/handheld_assist/">防抖辅助</a></sub>
+      <sub><a href="modules/pilot_canvas/">实时波形</a> · <a href="modules/handheld_assist/">防抖辅助</a></sub>
     </td>
   </tr>
   <tr>

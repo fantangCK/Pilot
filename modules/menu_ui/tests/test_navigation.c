@@ -481,7 +481,7 @@ int main(void)
      * list controller. The original list remains open and keeps its focus. */
     assert(pilot_ui_register_menu_v1("pilot_menu_ui.so", &k_menu_ui_spec) == PILOT_STATUS_OK);
     parse_modules_json("{\"modules\":{\"pilot_menu_ui.so\":true,\"pilot_canvas.so\":true,"
-                       "\"pilot_desqueeze.so\":true,\"pilot_live_nd.so\":true,"
+                       "\"pilot_live_nd.so\":true,"
                        "\"pilot_en_only.so\":true}}");
     static const char *const options_en[] = {"Off", "On"};
     static PilotUiOption canvas_option = {
@@ -489,14 +489,6 @@ int main(void)
         .value = 1, .choices = options_en, .choice_count = 2,
     };
     assert(pilot_ui_register_options_v1("pilot_canvas.so", &canvas_option, 1u) == PILOT_STATUS_OK);
-    static const char *const options_zh[] = {"16:9 (常规)", "3:2 (OpenGate)"};
-    static PilotUiOption desqueeze_option = {
-        .label = "画幅基准", .kind = PILOT_UI_OPT_ENUM,
-        .value = 0, .choices = options_zh, .choice_count = 2,
-    };
-    assert(pilot_ui_register_options_v1("pilot_desqueeze.so", &desqueeze_option, 1u) ==
-           PILOT_STATUS_OK);
-
     /* Generic multi-language registration (including nested submenu & callback) */
     static const char *const lnd_en_modes[] = {"Tripod ND", "Handheld ND"};
     static const char *const lnd_zh_modes[] = {"三脚架 ND", "手持防抖 ND"};
@@ -590,26 +582,22 @@ int main(void)
         assert(strcmp(canvas->components[0].label, i ? "对焦距离" : "Focus Distance") == 0);
         assert(strcmp(canvas->components[0].value, i ? "开启" : "On") == 0);
         assert(strcmp(canvas_option.label, "Focus Distance") == 0 && canvas_option.choices == options_en);
-        const PilotUiPage *desqueeze = build_module_opt_list_page((void *)(uintptr_t)2);
-        assert(strcmp(desqueeze->components[0].label, i ? "画幅基准" : "Aspect Base") == 0);
-        assert(strcmp(desqueeze->components[0].value, i ? "16:9 (常规)" : "16:9 (Normal)") == 0);
-        assert(strcmp(desqueeze_option.label, "画幅基准") == 0 && desqueeze_option.choices == options_zh);
-        const PilotUiPage *live_nd = build_module_opt_list_page((void *)(uintptr_t)3);
+        const PilotUiPage *live_nd = build_module_opt_list_page((void *)(uintptr_t)2);
         assert(strcmp(live_nd->components[0].label, i ? "合成模式" : "Blend Mode") == 0);
         assert(strcmp(live_nd->components[0].value, i ? "手持防抖 ND" : "Handheld ND") == 0);
         assert(strcmp(live_nd->components[1].label, i ? "高级设置" : "Advanced") == 0);
         assert(lnd_opts[0].label == NULL && lnd_opts[0].choices == NULL);
-        g_opt_sub_mod_idx = 3u;
+        g_opt_sub_mod_idx = 2u;
         g_opt_sub_row_path[0] = 1u;
         g_opt_sub_opts[0] = lnd_sub_opts;
         g_opt_sub_counts[0] = 1u;
         g_opt_sub_titles[0] = live_nd->components[1].label;
         g_opt_sub_depth = 1;
-        const PilotUiPage *live_nd_sub = build_module_opt_list_page((void *)(uintptr_t)3);
+        const PilotUiPage *live_nd_sub = build_module_opt_list_page((void *)(uintptr_t)2);
         assert(strcmp(live_nd_sub->components[0].label, i ? "重置" : "Reset") == 0);
         assert(strcmp(live_nd_sub->components[0].value, i ? "执行 (3)" : "Run (3)") == 0);
         g_opt_sub_depth = 0;
-        const PilotUiPage *en_only = build_module_opt_list_page((void *)(uintptr_t)4);
+        const PilotUiPage *en_only = build_module_opt_list_page((void *)(uintptr_t)3);
         assert(strcmp(en_only->components[0].label, "English Only") == 0);
     }
 

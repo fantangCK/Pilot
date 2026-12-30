@@ -7,8 +7,6 @@ export const modulePreviews: Partial<Record<string, string>> = {
   sigma_ui: new URL("../../modules/sigma_ui/assets/sigmaui.png", import.meta.url).href,
   sigma_ui_a7c2: new URL("../../modules/sigma_ui/assets/sigmaui.png", import.meta.url).href,
   handheld_assist: new URL("../../modules/handheld_assist/assets/ibis_sample.png", import.meta.url).href,
-  desqueeze: new URL("../../modules/desqueeze/assets/desqueeze_view.png", import.meta.url).href,
-  shutter_angle: new URL("../../modules/shutter_angle/assets/shutterAngle_lv.png", import.meta.url).href,
   pplut_still: new URL("../../modules/pplut_still/PPLUTs_Sample.png", import.meta.url).href,
   sdb: new URL("../../modules/sdb/Pilot_SDB_ample.png", import.meta.url).href,
   utils: new URL("../../modules/utils/assets/utils.png", import.meta.url).href,

@@ -41,11 +41,11 @@
   <tr>
     <td width="50%">
       <strong>Video</strong><br />
-      <sub><a href="modules/video_modes/">OpenGate &amp; 6K recording</a> · <a href="modules/shutter_angle/">Shutter angle</a></sub>
+      <sub><a href="modules/video_modes/">OpenGate &amp; 6K recording</a></sub>
     </td>
     <td width="50%">
       <strong>Monitoring</strong><br />
-      <sub><a href="modules/desqueeze/">De-squeeze</a> · <a href="modules/pilot_canvas/">Live waveform</a> · <a href="modules/handheld_assist/">IBIS assist</a></sub>
+      <sub><a href="modules/pilot_canvas/">Live waveform</a> · <a href="modules/handheld_assist/">IBIS assist</a></sub>
     </td>
   </tr>
   <tr>

@@ -292,64 +292,6 @@
       "updated_at": "2026-12-08T17:09:33Z"
     },
     {
-      "id": "desqueeze",
-      "name": "Anamorphic De-Squeeze",
-      "version": "0.1.0",
-      "release_tag": "desqueeze-v0.1.0",
-      "abi": 2,
-      "devices": [
-        "a6700"
-      ],
-      "modules": [
-        "pilot_desqueeze.so"
-      ],
-      "requires": [
-        "pilot_menu_ui.so"
-      ],
-      "repo": "https://github.com/Himpq/Pilot/tree/main/modules/desqueeze",
-      "releases": "https://github.com/Himpq/Pilot/releases/tag/desqueeze-v0.1.0",
-      "download_url": "https://github.com/Himpq/Pilot/releases/download/desqueeze-v0.1.0/pilot_desqueeze.so",
-      "size_bytes": 26008,
-      "sha256": "60624785a37a5d8c2ec735def0518bdea160c2d8f497485edecc2d2050387260",
-      "description": "Hardware VDF anamorphic de-squeeze for live view: 7 squeeze factors x 16:9 / OpenGate, independent LCD / EVF / HDMI switches",
-      "i18n": {
-        "zh-CN": {
-          "name": "变形宽银幕反挤压 (De-Squeeze)",
-          "description": "硬件 VDF 实时取景反挤压：7 档倍率 × 16:9 / 片门全开，支持 LCD / EVF / HDMI 独立开关"
-        }
-      },
-      "updated_at": "2026-11-27T13:54:56Z"
-    },
-    {
-      "id": "shutter_angle",
-      "name": "Shutter Angle",
-      "version": "0.1.0-test.1",
-      "release_tag": "shutter-angle-v0.1.0-test.1",
-      "abi": 2,
-      "devices": [
-        "a6700"
-      ],
-      "modules": [
-        "pilot_shutter_angle_ap.so"
-      ],
-      "requires": [
-        "pilot_menu_ui.so"
-      ],
-      "repo": "https://github.com/Himpq/Pilot/tree/main/modules/shutter_angle",
-      "releases": "https://github.com/Himpq/Pilot/releases/tag/shutter-angle-v0.1.0-test.1",
-      "download_url": "https://github.com/Himpq/Pilot/releases/download/shutter-angle-v0.1.0-test.1/pilot_shutter_angle_ap.so",
-      "size_bytes": 52016,
-      "sha256": "bd2df1c731198912d0a5fb86b8c45f788631d86e799fa1ab344940c4f8489751",
-      "description": "True Shutter Angle display and dial control for Movie and S&Q Motion modes: Cinema / 5 deg / 15 deg step modes, automatic recalculation across frame-rate changes, and live AE angle readout",
-      "i18n": {
-        "zh-CN": {
-          "name": "快门角度 (Shutter Angle)",
-          "description": "视频与 S&Q 模式真快门角度显示与拨轮控制：支持电影档 / 5° / 15° 步进、切帧率自动重算及自动曝光角度实时显示"
-        }
-      },
-      "updated_at": "2026-12-06T05:50:10Z"
-    },
-    {
       "id": "pplut_still",
       "name": "PP LUT Still",
       "version": "0.1.0-test.1",

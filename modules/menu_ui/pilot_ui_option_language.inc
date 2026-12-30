@@ -7,12 +7,6 @@ typedef struct {
     const char *action_text;
 } PilotOptionText;
 
-typedef struct {
-    const char *opt_mode, *opt_src, *opt_lcd, *opt_evf, *opt_hdmi;
-    const char *mode_names[8];
-    const char *src_names[2];
-} DesqueezeOptionText;
-
 static int option_text_matches(const char *text, const char *en, const char *zh)
 {
     return text && (strcmp(text, en) == 0 || strcmp(text, zh) == 0);
@@ -71,28 +65,6 @@ static PilotOptionText pilot_legacy_option_text(const char *module, const PilotU
         ENUM(opt_focal_mode, focal_choices);
         ENUM(opt_status_show, onoff_choices);
         ENUM(opt_disp_mode, disp_choices);
-    } else if (strcmp(module, "pilot_desqueeze.so") == 0) {
-        static const DesqueezeOptionText strings[PILOT_LANG_COUNT] = {
-            [PILOT_LANG_EN] = {
-                "De-Squeeze", "Aspect Base", "Monitor (LCD)", "Viewfinder (EVF)",
-                "External (HDMI)",
-                { "Off", "1.33x", "1.3x", "1.5x", "1.6x", "1.8x", "2.0x (Crop)", "2.0x (Full)" },
-                { "16:9 (Normal)", "3:2 (OpenGate)" },
-            },
-            [PILOT_LANG_ZH] = {
-                "反挤压倍率", "画幅基准", "屏幕 (LCD)", "取景器 (EVF)", "外接 (HDMI)",
-                { "关闭", "1.33x", "1.3x", "1.5x", "1.6x", "1.8x", "2.0x (裁幅)", "2.0x (全宽)" },
-                { "16:9 (常规)", "3:2 (OpenGate)" },
-            },
-        };
-        const DesqueezeOptionText *en = &strings[PILOT_LANG_EN];
-        const DesqueezeOptionText *zh = &strings[PILOT_LANG_ZH];
-        const DesqueezeOptionText *current = &strings[lang];
-        ENUM(opt_mode, mode_names);
-        ENUM(opt_src, src_names);
-        LABEL(opt_lcd);
-        LABEL(opt_evf);
-        LABEL(opt_hdmi);
     }
 #undef ENUM
 #undef LABEL
