@@ -126,13 +126,18 @@ static int usbp_close_impl(int fd)
     return close(fd);
 }
 
+static int usbp_fsync_impl(int fd)
+{
+    return fsync(fd);
+}
+
 static void *usbp_memset0_impl(void *p, size_t n)
 {
     return memset(p, 0, n);
 }
 
 static const usbp_plat_t usbp_plat_real = {
-    usbp_open64_impl, usbp_close_impl, usbp_memset0_impl
+    usbp_open64_impl, usbp_close_impl, usbp_fsync_impl, usbp_memset0_impl
 };
 static const usbp_plat_t *usbp_plat_real_ptr = &usbp_plat_real;
 #define usbp_plat usbp_plat_real_ptr

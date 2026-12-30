@@ -12,6 +12,8 @@
 /* ---- fixture platform: fd table + memory images ---- */
 static int fake_fd_next = 100;
 static int fake_open_fail = 0;
+static int fx_fsync_calls = 0;
+static int fx_fsync_fail = 0;
 static char last_open_path[64];
 static int last_open_flags = 0;
 
@@ -24,6 +26,7 @@ static int fx_open64(const char *path, int flags, int mode)
     return fake_fd_next++;
 }
 static int fx_close(int fd) { (void)fd; return 0; }
+static int fx_fsync(int fd) { (void)fd; fx_fsync_calls++; return fx_fsync_fail ? -1 : 0; }
 static void *fx_memset0(void *p, size_t n) { return memset(p, 0, n); }
 
 /* ---- stock implementation fakes ---- */
@@ -53,7 +56,7 @@ static uint32_t fx_orig_mount(void *r, uint32_t f) { (void)r; (void)f; fx_orig_m
 static uint32_t fx_orig_reject(const char *n, uint8_t f) { (void)n; (void)f; fx_orig_reject_calls++; return 0; }
 
 #include "../usbssd/usbssd_proxy.inc"
-static usbp_plat_t fx_plat = { fx_open64, fx_close, fx_memset0 };
+static usbp_plat_t fx_plat = { fx_open64, fx_close, fx_fsync, fx_memset0 };
 static const usbp_plat_t *fx_plat_ptr = &fx_plat;
 #define usbp_plat fx_plat_ptr
 #include "../usbssd/usbssd_proxy_impl.inc"
@@ -81,6 +84,7 @@ static void stock_reset(void)
     fx_sec_sz = 512; fx_sec_cnt = 2000409264ULL; fx_is_ro = 0;
     fx_setup_async_calls = fx_cleanup_async_calls = 0;
     fx_orig_open_calls = fx_orig_mount_calls = fx_orig_reject_calls = 0;
+    fx_fsync_calls = 0; fx_fsync_fail = 0;
     fake_open_fail = 0;
     memset(last_open_path, 0, sizeof last_open_path);
 }
@@ -162,7 +166,7 @@ static void test_open_owned_full_flow(void)
     CHECK(!strcmp(*(const char **)(dev + USBP_DEV_PATHP), "/dev/sda"), "dev path +0x70");
     CHECK(*(uint32_t *)(dev + USBP_DEV_MAXIO) == 0x1000000u, "maxio 16MiB");
     CHECK(*(uint32_t *)(dev + USBP_DEV_PGMODE) == 0u, "pgmode untouched");
-    CHECK(*(void **)(dev + USBP_DEV_PGCTL_PRIV) == NULL, "pgctl priv untouched");
+    CHECK(*(void **)(dev + USBP_DEV_PGCTL_PRIV) == (void *)usbp_pg_ctl_impl, "pgctl impl installed");
     /* identity block: CFexpress Type A for idx2 */
     const uint8_t *info = dev + USBP_DEV_INFO;
     CHECK(*(uint32_t *)(info + 0x00) == 0x60u, "info ver");
@@ -409,6 +413,48 @@ static void test_installer(void)
     CHECK(!memcmp(original,image,sizeof image),"full uninstall");
 }
 
+/* ---- pg_ctl impl (dev+0x770 driver-private slot) ---- */
+static void test_pg_ctl(void)
+{
+    tree_reset();
+    uint32_t pg=0xdeadbeef;
+    /* invalid: null dev / cmd>10 / cmd8+6 without arg */
+    CHECK(usbp_pg_ctl_impl(NULL,4,NULL)==USBP_ERR_INVALID_PARAM,"null dev");
+    CHECK(usbp_pg_ctl_impl(dev,11,NULL)==USBP_ERR_INVALID_PARAM,"cmd>10");
+    CHECK(usbp_pg_ctl_impl(dev,8,NULL)==USBP_ERR_INVALID_PARAM,"getstate no arg");
+    CHECK(usbp_pg_ctl_impl(dev,6,NULL)==USBP_ERR_INVALID_PARAM,"resume no arg");
+    /* enter/exit state machine on verified pgMode field */
+    CHECK(usbp_pg_ctl_impl(dev,4,NULL)==USBP_OK,"pgenter ok");
+    CHECK(*(uint32_t *)(dev+USBP_DEV_PGMODE)==1u,"pgmode set");
+    CHECK(usbp_pg_ctl_impl(dev,8,&pg)==USBP_OK && pg==1u,"getstate=1");
+    CHECK(usbp_pg_ctl_impl(dev,5,NULL)==USBP_OK,"pgexit ok");
+    CHECK(*(uint32_t *)(dev+USBP_DEV_PGMODE)==0u,"pgmode cleared");
+    CHECK(usbp_pg_ctl_impl(dev,8,&pg)==USBP_OK && pg==0u,"getstate=0");
+    /* fsync only when writable fd present and flag set */
+    *(int32_t *)(dev+USBP_DEV_FD)=42;
+    g_usbp.ssd_writable=1;
+    CHECK(usbp_pg_ctl_impl(dev,7,NULL)==USBP_OK && fx_fsync_calls==1,"pgexit7 fsyncs");
+    fx_fsync_fail=1;
+    CHECK(usbp_pg_ctl_impl(dev,9,NULL)==USBP_ERR_FLUSH,"fsync fail -> FLUSH");
+    fx_fsync_fail=0; fx_fsync_calls=0;
+    g_usbp.ssd_writable=0; /* EVENT_RO style: never fsync */
+    CHECK(usbp_pg_ctl_impl(dev,5,NULL)==USBP_OK && fx_fsync_calls==0,"ro skips fsync");
+    g_usbp.hw_disconnected=1;
+    g_usbp.ssd_writable=1;
+    CHECK(usbp_pg_ctl_impl(dev,5,NULL)==USBP_OK && fx_fsync_calls==0,"yank skips fsync");
+    g_usbp.hw_disconnected=0; g_usbp.ssd_writable=0;
+    *(int32_t *)(dev+USBP_DEV_FD)=-1;
+    /* documented gaps */
+    CHECK(usbp_pg_ctl_impl(dev,2,NULL)==USBP_ERR_BUSY,"allocwrite BUSY (gap)");
+    CHECK(usbp_pg_ctl_impl(dev,10,NULL)==USBP_ERR_UNSUPPORTED,"getpgc unsupported");
+    uint32_t rbuf[8]; memset(rbuf,0xAA,sizeof rbuf);
+    CHECK(usbp_pg_ctl_impl(dev,6,rbuf)==USBP_OK,"resume ok");
+    CHECK(rbuf[0]==0u && rbuf[1]==0u,"resume header zeroed");
+    CHECK(usbp_pg_ctl_impl(dev,0,NULL)==USBP_OK &&
+          usbp_pg_ctl_impl(dev,1,NULL)==USBP_OK &&
+          usbp_pg_ctl_impl(dev,3,NULL)==USBP_OK,"cmd 0/1/3 ok");
+}
+
 int main(void)
 {
     CHECK(!strcmp(g_usbp.dev_path,"/dev/sda"), "production disk path");
@@ -427,6 +473,7 @@ int main(void)
     test_reject_physical_passthrough();
     test_reject_owned_swallowed();
     test_checkmediaexist();
+    test_pg_ctl();
     if (fails) { printf("usb proxy: %d FAILURE(S)\n", fails); return 1; }
     printf("usb proxy: open/mount/reject/identity checks passed\n");
     return 0;

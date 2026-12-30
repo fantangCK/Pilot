@@ -118,6 +118,52 @@ uint32_t usbp_rm_mount_hook(void *rootdevctrl, uint32_t flag)
 
 /* FX30 6.01: generic open installs default_release (197dc); the final
  * close dispatches release(dev) at 1937c. Count block handles, not clips. */
+/* Virtual PG (record-group) control installed at dev+0x770, the
+ * driver-private slot mcmn_drv_default_pg_ctl (FX30 0x23dcc) dispatches
+ * cmd 0..10 into after its own state/mutex checks. Only fields verified
+ * on FX30 are touched: pgMode +0x67c, fd +0x98, root/rm_idx chain.
+ * A7M4 reference: media_common_hook.c usb_cmn_pg_ctl_impl.
+ *
+ * Deliberate v1 gaps (documented in mediaproxy-evidence.md):
+ *  - cmd 2 AllocWriteRange returns BUSY: the dev+0x168/+0x1b8 stream
+ *    tables are A7M4 offsets, unverified on FX30. Recording stream
+ *    allocation will fail cleanly until FX30 forensics lands.
+ *  - cmd 6 Resume writes only the fixed 8-byte header; stream entries
+ *    are left untouched because the stream count field is unverified.
+ *  - suspend (+0x778 vtable) and setpgtype (+0x7e8) stay stock. */
+static uint32_t usbp_pg_ctl_impl(void *devctrl, uint32_t cmd, void *arg)
+{
+    if (!devctrl || cmd > 10u) return USBP_ERR_INVALID_PARAM;
+    uint8_t *dev = (uint8_t *)devctrl;
+
+    if (cmd == 4u) {                       /* PGEnter: mark recording */
+        *(uint32_t *)(dev + USBP_DEV_PGMODE) = 1u;
+        return USBP_OK;
+    }
+    if (cmd == 5u || cmd == 7u || cmd == 9u) { /* PGExit variants */
+        *(uint32_t *)(dev + USBP_DEV_PGMODE) = 0u;
+        int32_t fd = *(int32_t *)(dev + USBP_DEV_FD);
+        if (fd >= 0 && g_usbp.ssd_writable && !g_usbp.hw_disconnected &&
+            usbp_plat->fsync(fd) < 0)
+            return USBP_ERR_FLUSH;
+        return USBP_OK;
+    }
+    if (cmd == 8u) {                       /* GetPGState */
+        if (!arg) return USBP_ERR_INVALID_PARAM;
+        *(uint32_t *)arg = (*(uint32_t *)(dev + USBP_DEV_PGMODE) != 0u) ? 1u : 0u;
+        return USBP_OK;
+    }
+    if (cmd == 2u) return USBP_ERR_BUSY;    /* AllocWriteRange: gap above */
+    if (cmd == 6u) {                       /* Resume: clean idle header */
+        if (!arg) return USBP_ERR_INVALID_PARAM;
+        *(uint32_t *)((uint8_t *)arg + 0) = 0u;
+        *(uint32_t *)((uint8_t *)arg + 4) = 0u;
+        return USBP_OK;
+    }
+    if (cmd == 10u) return USBP_ERR_UNSUPPORTED; /* GetPGC */
+    return USBP_OK;                        /* 0,1,3: dir-ent/write-range */
+}
+
 static uint32_t usbp_release(void *devctrl)
 {
     uint8_t *dev = devctrl;
@@ -132,6 +178,7 @@ static uint32_t usbp_release(void *devctrl)
     uint32_t rc = release(dev);
     if (rc || *(int32_t *)(dev + USBP_DEV_FD) != -1) return rc ? rc : USBP_ERR_IO;
     *slot = usbp_stock.default_release;
+    __atomic_store_n(&g_usbp.ssd_writable,0u,__ATOMIC_RELEASE);
     --g_usbp.open_cnt[idx];
     ++g_usbp.releases;
     --g_usbp.active_open_count;
@@ -204,6 +251,14 @@ static uint32_t usbp_open_reserved(void *devctrl,int *target)
     *(uint32_t *)(dev + USBP_DEV_MAXIO) = 0x1000000u; /* 16 MiB unsplit cap */
     /* Leave driver-private pg_ctl and unverified A7M4 fields untouched. */
 
+    /* driver-private pg_ctl slot: stock default_pg_ctl dispatches into
+     * dev+0x770; rm_open would have installed the card driver's impl but
+     * we skip it for owned slots, so NULL would fail every PG command
+     * including the GetPGState queries that gate the record UI. */
+    *(void **)(dev + USBP_DEV_PGCTL_PRIV) = (void *)usbp_pg_ctl_impl;
+#if !PILOT_USBSSD_EVENT_RO
+    __atomic_store_n(&g_usbp.ssd_writable,1u,__ATOMIC_RELEASE);
+#endif
     g_usbp.mounted[rm_idx] = 1u;
     *(void **)(dev + USBP_DEV_RELEASE) = (void *)usbp_release;
     ++g_usbp.open_cnt[rm_idx];

@@ -57,6 +57,9 @@
 #define USBP_OK                 0x00000000u
 #define USBP_ERR_INVALID_PARAM  0x80000001u
 #define USBP_ERR_IO             0x80000004u
+#define USBP_ERR_UNSUPPORTED    0x80000002u
+#define USBP_ERR_FLUSH          0x80000005u
+#define USBP_ERR_BUSY           0x80000006u
 #define USBP_ERR_MEDIA_REMOVED  0x80010002u
 
 /* rm indices: /nondev/rm1->0 rm2->1 rm3->2, physical slot1=idx2, slot2=idx1 */
@@ -80,6 +83,7 @@ typedef struct {
     uint64_t block_ino, sectors; /* immutable for the session */
     char     dev_path[32];             /* "/dev/sda" */
     _Atomic uint32_t hw_disconnected; /* skip blocking ops after yank */
+    _Atomic uint32_t ssd_writable;    /* fd opened O_RDWR (not EVENT_RO) */
 } usbp_state_t;
 
 extern usbp_state_t g_usbp;
@@ -95,6 +99,7 @@ static inline int usbp_owns(uint32_t rm_idx)
 typedef struct {
     int  (*open64)(const char *path, int flags, int mode);
     int  (*close)(int fd);
+    int  (*fsync)(int fd);
     void *(*memset0)(void *p, size_t n);
 } usbp_plat_t;
 extern const usbp_plat_t *usbp_plat;
