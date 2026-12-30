@@ -164,6 +164,24 @@ class UsbRoleProbeTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 parse_storage(bad, 520)
 
+    def test_slot_writeback(self):
+        from usb_role_probe import slot_writeback
+        import struct
+        words={0x822aab4:(0x1000,),0x822ab24:(0x1010,),
+               0x822aad0:(3,1,4),0x822ab40:(9,1,4)}
+        def read(off,n):
+            b=struct.pack('<'+'I'*len(words[off]),*words[off]); self.assertEqual(len(b),n)
+            return b
+        self.assertEqual(slot_writeback(read),{'slot1':[3,1,4],'slot2':[9,1,4]})
+        words[0x822ab40]=(0,0,0)
+        self.assertEqual(slot_writeback(read),{'slot1':[3,1,4],'slot2':[0,0,0]})
+        words[0x822ab24]=(0x4000,)
+        with self.assertRaises(ValueError): slot_writeback(read)
+        words[0x822ab24]=(0x1010,)
+        def changing(off,n):
+            b=read(off,n);words[0x822ab40]=(words[0x822ab40][0]+1,0,0);return b
+        with self.assertRaises(ValueError): slot_writeback(changing)
+
     def test_media_cache(self):
         from usb_role_probe import media_cache
         import struct

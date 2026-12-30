@@ -354,6 +354,29 @@ def media_cache(read):
             for mid, offset, idx in rows]
 
 
+# Only the three scalar words written by exec_mount and cleared by unmount.
+# Neither a nonzero tuple nor a drive ID alone proves recording eligibility.
+SLOT_GUARDS = MEDIA_FIELDS[:2] + (
+    (0x2d09138, 0x822aad0, 12, struct.pack('<3I',0xb9002781,0xf840d320,0xb9001f98)),
+    (0x2d0e968, 0x822ab40, 12, struct.pack('<3I',0x2903ff1f,0xb941c280,0xb900271f)),
+)
+
+
+def slot_writeback(read):
+    def sample():
+        result = {}
+        for i, expected in enumerate((0x1000, 0x1010)):
+            off = 0x822aab4 + i * 112
+            if struct.unpack('<I', read(off, 4))[0] != expected:
+                raise ValueError('Unexpected physical slot ID')
+            result[f'slot{i+1}'] = list(struct.unpack('<3I', read(off+28, 12)))
+        return result
+    first = sample()
+    if first != sample():
+        raise ValueError('Slot writeback changed')
+    return first
+
+
 def media_model(snapshot):
     values = snapshot['first']
     if len(values) != 4 or values != snapshot['second']:
@@ -377,6 +400,7 @@ def main():
                     help='include --storage and double-read four verified FX30 6.01 appFw model words')
     ap.add_argument('--media-cache', action='store_true',
                     help='include --storage and read the verified FX30 media event routes, not mount status')
+    ap.add_argument('--slot-writeback', action='store_true', help='double-read verified mount/unmount scalar words')
     args = ap.parse_args()
     if args.media_model or args.media_cache:
         args.storage = True
@@ -390,6 +414,8 @@ def main():
             time.sleep(1)
         data = sdb._run_shell_request(args.host, 5555, token, COMMAND)
         sample = parse(data.decode('ascii'))
+        if args.slot_writeback:
+            sample['slot_writeback'] = read_verified(args.host, token, SLOT_GUARDS, slot_writeback)
         if args.services or args.threads or args.storage:
             pid = sample['pid']
             command = (f"pidof im.elf; grep -E ' r-x[ps] .*/usr/lib/{SERVICE_RE}$' "
