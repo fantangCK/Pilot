@@ -65,3 +65,7 @@ Pilot 是由摄影爱好者共同构建的索尼相机通用模块化框架。�
 开源不仅意味着公开代码，也意味着尊重代码背后的人、时间与付出。
 
 当然，我们理解，许多遗漏或许是无意为之。五年之后，我们的仓库或许已经无处可寻。我们只是希望，在某个人的某块磁盘上，我们与其他研究者的名字，仍能一同留下痕迹。
+
+FX30 device menu: Himpq and Pilot contributors (see modules/menu_ui/LICENSE),
+with FX30 work from https://github.com/giggity-flip/Pilot-fx30 (4daac1e)
+and https://github.com/fantangCK/fx30-fw-research. See FX30.md for build selection.

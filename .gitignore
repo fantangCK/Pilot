@@ -15,3 +15,10 @@ gui/.cache/
 gui/src-tauri/target/
 gui/src-tauri/gen/schemas/
 gui/src-tauri/runtime/
+
+*.ppm
+/evidence/
+/modules/qemu-frames/
+*.pyc
+/pilot/local/
+/modules/qemu/pilot_fx30.so

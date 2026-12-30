@@ -1,3 +1,5 @@
+[FX30 research / FX30 自研说明](FX30.md)
+
 # 后屏校色（pilot_lcdcal.so）
 
 [Deutsch](README.de.md)

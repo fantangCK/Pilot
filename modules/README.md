@@ -1,3 +1,5 @@
+[FX30 research / FX30 自研说明](FX30.md)
+
 # Modules
 
 Extension modules for the Pilot framework. Each folder contains one module: sources, a build script, and, where available, a `module.json` describing it (name, description, version, ABI, devices, provided `.so` files, and load-order requirements).

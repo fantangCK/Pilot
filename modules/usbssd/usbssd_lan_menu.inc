@@ -1,0 +1,131 @@
+#include <pthread.h>
+#include "usbssd_lan_window.inc"
+
+/* The worker publishes literals only. UI consumes one final result before
+ * another pair of clicks can arm. g_busy is handed off at pthread_create. */
+static _Atomic(const char *) lan_progress;
+static const char *lan_pending;
+static long long lan_confirm=-1;
+
+/* Only the same stock LAN session and disk may reach the next check.
+ * Close the disk after every pass; never retry a failed check. */
+static int lan_continuous(const LanView *first,const LanView *v)
+{
+    return !strcmp(lan_gate(v),"ready") && v->usb.block_ino==first->usb.block_ino &&
+        v->usb.device_ino==first->usb.device_ino && v->usb.interface_ino==first->usb.interface_ino &&
+        v->storage.base==first->storage.base && v->storage.object==first->storage.object;
+}
+
+static int lan_pass_due(unsigned completed,long long elapsed)
+{
+    if (completed!=1 && completed!=2) return -1;
+    long long due=30000LL*completed;
+    if (elapsed<0 || elapsed>=due+1500) return -1;
+    return elapsed>=due;
+}
+
+static const char *lan_hold(const LanView *first)
+{
+    long long start=tick(),last=start;
+    if (start<0) return "Read OK; no timer";
+    const uint32_t crc=read_crc;
+    const unsigned count=sectors_read;
+    unsigned completed=1;
+    atomic_store(&lan_progress,"Read 1/3; wait 30s");
+    for (;;) {
+        usleep(500000);
+        LanView v;
+        if (!host_present()) return "Read OK; Host ended";
+        if (!sample(&lan_api,&v) || !lan_continuous(first,&v)) return "Read OK; state lost";
+        long long now=tick();
+        if (now<last || now-last>1500) return "Read OK; clock gap";
+        int due=lan_pass_due(completed,now-start);
+        if (due<0) return "Read OK; late check";
+        if (due) {
+            atomic_store(&lan_progress,completed==1 ? "Reading 2/3" : "Reading 3/3");
+            reset_lan_pass();
+            const char *result=read_once(&lan_api,&v,now+2000);
+            if (strcmp(result,"exfat_ok")) return lan_result(result);
+            if (read_crc!=crc || sectors_read!=count) return "Metadata changed";
+            now=tick();
+            if (now<start || now-last>1500) return "Read OK; clock gap";
+            if (++completed==3) return "60s 3x exFAT OK";
+            atomic_store(&lan_progress,"Read 2/3; wait 60s");
+        }
+        last=now;
+    }
+}
+
+static const char *lan_run(void)
+{
+    static const char *const blocked[]={"Need movie standby","Exit USB-LAN","Host busy",
+        "Unplug charger","Check USB power","P1 high: unplug","Need idle USB",
+        "Unplug USB disk","Need auto PM"};
+    LanView v;
+    if (!sample(&lan_api,&v)) return "Precheck failed";
+    int rc=idle_check(&v);
+    if (rc) return rc<=-10 && rc>=-18 ? blocked[-10-rc] : "USB not idle";
+    long long start=tick();
+    if (start<0) return "No clock";
+    LanWindow w={.start=start,.last=start,.entered=-1};
+    reset_lan_pass();
+    atomic_store(&lan_progress,"Start LAN; hold 85s");
+    for (;;) {
+        int role=usbctl_extcon_state(NULL,0);
+        int valid=role==USBSSD_EXTCON_BOTH && sample(&lan_api,&v);
+        const char *decision=lan_step(&w,tick(),role,valid?&v:NULL);
+        if (decision) {
+            if (strcmp(decision,"read")) return decision;
+            atomic_store(&lan_progress,"Reading PS1008");
+            const char *result=read_once(&lan_api,&v,w.entered+15000);
+            return !strcmp(result,"exfat_ok") ? lan_hold(&v) : lan_result(result);
+        }
+        if (w.entered>=0) atomic_store(&lan_progress,"Host: Checking");
+        usleep(200000);
+    }
+}
+
+static void *lan_worker(void *unused)
+{
+    (void)unused;
+    lan_pending=lan_run();
+    atomic_store(&lan_progress,NULL);
+    atomic_flag_clear(&g_busy);
+    return NULL;
+}
+
+static const char *lan_click(void)
+{
+    const char *label=atomic_load(&lan_progress);
+    if (label) return label;
+    if (atomic_flag_test_and_set(&g_busy)) return "Busy";
+    long long now=tick();
+    if (lan_pending) {
+        label=lan_pending; lan_pending=NULL;
+    } else if (now<0 || !lan_api.memory_read || !(lan_api.feature_flags&PILOT_FEATURE_APPFW_MEMORY)) {
+        lan_confirm=-1; label="Need AP reader";
+    } else if (lan_confirm<0 || now<lan_confirm || now-lan_confirm>8000) {
+        lan_confirm=now; label="3x RO? Click again";
+    } else {
+        lan_confirm=-1;
+        SsdReply reply={0};
+        if (photo_attached() || usbssd_query(&reply)!=-ENOENT) label="Check SSD owner";
+        else {
+            pthread_attr_t attr;
+            pthread_t tid;
+            atomic_store(&lan_progress,"Checking USB");
+            int err=pthread_attr_init(&attr);
+            if (!err) {
+                err=pthread_attr_setstacksize(&attr,128*1024);
+                if (!err) err=pthread_attr_setdetachstate(&attr,PTHREAD_CREATE_DETACHED);
+                if (!err) err=pthread_create(&tid,&attr,lan_worker,NULL);
+                pthread_attr_destroy(&attr);
+            }
+            if (!err) return "Checking USB";
+            atomic_store(&lan_progress,NULL);
+            label="Test unavailable";
+        }
+    }
+    atomic_flag_clear(&g_busy);
+    return label;
+}

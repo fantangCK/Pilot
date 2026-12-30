@@ -1,3 +1,5 @@
+[FX30 research / FX30 自研说明](FX30.md)
+
 <p align="center">
   <img src="docs/assets/pilot-hero.jpg" alt="Pilot" width="100%" />
 </p>

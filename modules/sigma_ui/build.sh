@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
+if [[ ${PILOT_MODEL:-} == fx30 ]]; then
+    exec bash "$(dirname "$0")/../common/build.sh" sigma_ui "$@"
+fi
 
 MOD="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PILOT="$(cd "$MOD/../.." && pwd)"

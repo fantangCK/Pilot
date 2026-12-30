@@ -17,6 +17,9 @@
 # Set AARCH64_CC to a cross compiler if aarch64-linux-gnu-gcc-11 is not on PATH,
 # and PILOT_A6700_SYSROOT to a rootfs containing the camera's libc 2.25.
 set -euo pipefail
+if [[ ${PILOT_MODEL:-} == fx30 ]]; then
+    exec bash "$(dirname "$0")/../common/build.sh" grid "$@"
+fi
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 MOD="$ROOT/modules/grid"
 SYSROOT=${PILOT_A6700_SYSROOT:-/home/cameraemu/.cache/a6700-kernel-20230712/a6700-original-boot/pilot-merged-root-test}

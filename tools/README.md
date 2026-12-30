@@ -1,3 +1,5 @@
+[FX30 research / FX30 自研说明](FX30.md)
+
 # Pilot 通用补丁工具
 
 [English](README.en.md) · 中文

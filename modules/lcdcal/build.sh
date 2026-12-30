@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
+if [[ ${PILOT_MODEL:-} == fx30 ]]; then
+    exec bash "$(dirname "$0")/../common/build.sh" lcdcal "$@"
+fi
 root=$(cd "$(dirname "$0")/../.." && pwd)
 mod="$root/modules/lcdcal"
 source "$mod/tools/build_ap.sh"

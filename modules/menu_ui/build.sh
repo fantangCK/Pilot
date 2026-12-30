@@ -3,8 +3,13 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 MODULE_DIR="$ROOT/modules/menu_ui"
+PILOT_MODEL=${PILOT_MODEL:-a6700}
 BUILD_DIR="$ROOT/build"
-SYSROOT="${PILOT_A6700_SYSROOT:-/home/cameraemu/.cache/a6700-kernel-20230712/a6700-original-boot/pilot-merged-root-test}"
+# The generic UI has A6700 offsets. Never label that binary as an FX30 build.
+if [[ $PILOT_MODEL == fx30 && -d $MODULE_DIR/fx30 ]]; then
+    exec bash "$MODULE_DIR/build-device.sh" "${1:-$BUILD_DIR/pilot_menu_ui_fx30.so}"
+fi
+SYSROOT="${PILOT_SYSROOT:-${PILOT_A6700_SYSROOT:-/home/cameraemu/.cache/a6700-kernel-20230712/a6700-original-boot/pilot-merged-root-test}}"
 CC="${AARCH64_CC:-aarch64-linux-gnu-gcc-11}"
 OUT="${1:-$BUILD_DIR/pilot_menu_ui.so}"
 
@@ -14,7 +19,7 @@ trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$(dirname "$OUT")"
 "$CC" -std=c11 -O2 -march=armv8-a -mno-outline-atomics \
     -fno-stack-protector -fPIC -fvisibility=hidden -Wall -Wextra -Werror \
-    -I "$ROOT/sdk" -I "$ROOT/patch" -I "$MODULE_DIR" -c "$MODULE_DIR/pilot_menu_ui.c" \
+    -D"PILOT_MODEL_${PILOT_MODEL^^}" -I "$ROOT/sdk" -I "$ROOT/patch" -I "$MODULE_DIR" -c "$MODULE_DIR/pilot_menu_ui.c" \
     -o "$TMP/pilot_menu_ui.o"
 
 "$CC" -shared -nostdlib -Wl,-soname,pilot_menu_ui.so \
