@@ -7,7 +7,7 @@
 static const char *const fx_layout_modules[]={
     "pilot_videomodel.so","pilot_looks.so","pilot_playback.so","pilot_fan.so",
     "pilot_sdb.so","pilot_checks.so","pilot_raw.so","pilot_burst.so",
-    "pilot_cardspeed.so","pilot_canvas.so","pilot_monitor.so","pilot_grid.so",
+    "pilot_cardspeed.so","pilot_canvas.so","" /* reserved ABI slot 10 */,"pilot_grid.so",
     "pilot_sigma_ui.so","pilot_precapture.so","pilot_usbssd.so","pilot_menu_ui.so",
     "pilot_fwverify.so","pilot_menu_layout.so"
 };
@@ -27,6 +27,6 @@ typedef struct {
 typedef int (*FxLayoutRead)(FxLayout *,size_t);
 static inline unsigned fx_module_id(const char *name) {
     unsigned i=0;
-    while(i<FX_LAYOUT_MODULES && (!name || strcmp(name,fx_layout_modules[i]))) ++i;
+    while(i<FX_LAYOUT_MODULES && (!name || !*name || strcmp(name,fx_layout_modules[i]))) ++i;
     return i;
 }

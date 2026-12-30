@@ -40,7 +40,7 @@ def cache_config(source, policy):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('policy', help='default, off, or a replacement exclusion list: pilot_grid.so,pilot_monitor.so')
+    parser.add_argument('policy', help='default, off, or a replacement exclusion list: pilot_grid.so,pilot_canvas.so')
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument('--existing', type=Path, help='path to the original pilot.conf')
     source.add_argument('--new', action='store_true', help='only when the card has no pilot.conf')

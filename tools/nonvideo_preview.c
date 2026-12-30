@@ -32,7 +32,7 @@ int fx_preview(uint8_t *rgb,int w,int h,const int *params,const Grid *g) {
 }
 
 /* Reuse the production monitor, not the approximate photo histogram. */
-#include "../modules/monitor/opd_panel.h"
+#include "../modules/pilot_canvas/opd_panel.h"
 int fx_scope(const uint8_t *grid,size_t bytes,int curve,int mode,uint8_t *out) {
     PilotMeterScope sample;
     uint16_t panel[PILOT_OPD_PIXELS];

@@ -1,7 +1,7 @@
 /* Use a real worker with a fake UI heartbeat. A parked or detached overlay
  * must not keep sampling. Mode changes and Off must fence in-flight reads. */
-#define main monitor_fixture_main
-#include "test_monitor.c"
+#define main scopes_fixture_main
+#include "test_scopes.c"
 #undef main
 static uint64_t pulse;
 static int live_blit(uint64_t h,const uint16_t *p,unsigned w,unsigned height) {
@@ -29,7 +29,7 @@ int main(void) {
     static const PilotCpMemApi cp={.struct_size=sizeof cp,.read=mock_read};
     PilotApi api={.abi_version=PILOT_ABI_VERSION,.struct_size=sizeof api,
                   .feature_flags=PILOT_FEATURE_CP_MEMORY,.cp_mem=&cp};
-    assert(pilot_module_init(&api)==PILOT_STATUS_OK && !reads);
+    assert(fx_scope_init(&api)==PILOT_STATUS_OK && !reads);
     set(OPD_SCOPE,OPD_LUMA);
     static uint16_t dark[PILOT_OPD_PIXELS];
     memcpy(dark,last,sizeof dark);
@@ -45,9 +45,9 @@ int main(void) {
     assert(!visible && reads==30);
     set(OPD_SCOPE,OPD_PARADE);
     bad_fw=1;beat();assert(wait_for(0,1));
-    assert(!visible && !pilot_monitor_opd_source_v1());
+    assert(!visible && !fx_scope_opd_source_v1());
     bad_fw=0;set(OPD_SCOPE,OPD_LUMA);
-    assert(visible);pilot_monitor_bind_opd_v1(1);beat();assert(wait_for(0,1));
+    assert(visible);fx_scope_bind_opd_v1(1);beat();assert(wait_for(0,1));
     assert(!visible);
     puts("OK: OPD worker, LCD backpressure, live brightness, stop, firmware guard and rebind");
     return 0;

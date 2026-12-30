@@ -1,5 +1,5 @@
 #pragma once
-#include "monitor.h"
+#include "fx30_scopes.h"
 #include "opd_scope.h"
 
 /* Canvas-style display processing only. Leave the replay statistics intact. */

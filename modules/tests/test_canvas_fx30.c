@@ -3,6 +3,20 @@
 #include "test_menu_opd.c"
 #undef main
 #include "../pilot_canvas/shared.h"
+#include "../grid/pilot_grid_geom.c"
+#include "../grid/geometry.h"
+static void grid_budget(void) {
+    static uint16_t pixels[640*480];
+    struct fx_opd_frame frame;
+    Grid g=grid_default();
+    for(int h=360;h<=480;h+=120) for(int k=1;k<=6;k++) {
+        g.guide=k;
+        memset(pixels,0,sizeof pixels);
+        assert(fx_grid_paint((Surface){pixels,640,h},&g));
+        assert(pack_rects(&frame,&(PilotCanvasLayerFrame){0,0,640,h,255},pixels));
+        assert(frame.count>0 && frame.count<FX_OPD_CAP);
+    }
+}
 static void fill(uint16_t *buf,uint16_t w,uint16_t h,void *user) {
     assert(w==12 && h==10 && !buf[0]);
     buf[0]=*(uint16_t *)user;
@@ -15,6 +29,7 @@ static void *present(void *arg) {
     return NULL;
 }
 int main(void) {
+    grid_budget();
     PilotApi api={.abi_version=PILOT_ABI_VERSION,.struct_size=sizeof api};
     assert(pilot_module_init(&api)==PILOT_STATUS_OK);
     g_lv_ui_available=1;

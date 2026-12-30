@@ -62,7 +62,7 @@ python -m unittest pilot.tools.tests.test_nonvideo
 WSL ext4 独立输出，只需设置 FX30 `PILOT_A6700_SYSROOT`。从主仓隔离副本构建：
 
 ```sh
-PILOT_SD_OUT=$(mktemp -d) PILOT_MONITOR_LAB=1 PILOT_GRID_LAB=1 PILOT_SIGMA_UI_LAB=1 bash pilot/modules/build-sync.sh
+PILOT_SD_OUT=$(mktemp -d) PILOT_CANVAS_LAB=1 PILOT_GRID_LAB=1 PILOT_SIGMA_UI_LAB=1 bash pilot/modules/build-sync.sh
 ```
 
 | 选项（`PILOT_*_LAB=1`） | 模块数 | 整包 `SHA256SUMS` 的 SHA-256 前缀 |

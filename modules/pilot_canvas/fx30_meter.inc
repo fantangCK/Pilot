@@ -47,21 +47,25 @@ static const char *meter_capture_into(MeterSample *dst)
     return dst->status;
 }
 
-static int meter_render_locked(uint16_t *panel)
+/* Only the serialized delivery path owns this copy, never snapshot readers. */
+static PilotMeterScope delivery_scope;
+int fx_scope_draw(uint64_t,const PilotMeterScope *,int,int,int);
+static int meter_render_locked(uint16_t *panel,int delivery)
 {
     PilotMeterScope s;
     int ok=snapshot.valid && opd.mode!=OPD_OFF &&
         pilot_meter_scope(snapshot.grid,44*30*8,44,30,opd.curve,&s);
-    if(ok) opd_panel(&s,opd.mode,panel);
+    if(ok && delivery) delivery_scope=s;
+    if(ok && !delivery) opd_panel(&s,opd.mode,panel);
     return ok;
 }
 
 /* Render the last validated sample on demand. This is not a live frame. */
-int pilot_monitor_copy_snapshot_v1(uint16_t *panel,size_t capacity)
+int fx_scope_copy_snapshot_v1(uint16_t *panel,size_t capacity)
 {
     if(!panel || capacity<PILOT_OPD_PIXELS*sizeof *panel || (uintptr_t)panel%_Alignof(uint16_t)) return 0;
     if(pthread_mutex_trylock(&opd_lock)) return 0;
-    int ok=meter_render_locked(panel);
+    int ok=meter_render_locked(panel,0);
     pthread_mutex_unlock(&opd_lock);
     return ok;
 }

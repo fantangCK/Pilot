@@ -1,5 +1,16 @@
 # Pilot Canvas & Live Waveform
 
+## FX30 6.01 (`fx30-targets`)
+
+[Himpq/Pilot](https://github.com/Himpq/Pilot) `main` a8a3a76：Canvas 的 `canvas_scope_widget.c`（MIT）提供面板、曲线与配色参考；Grid 使用原版 `pilot_grid_geom.c`；Sigma UI 使用 `sdk/pilot_sigma_ui.h` 和 `sdk/pilot_sigma_playback.h`。Grid、Sigma UI 和本仓 FX30 测光适配代码 沿用 GPL-3.0-only，见 [NOTICE](../../NOTICE.md) 与各目录许可。FX30 不使用 A6700 的地址、输入钩子或屏幕目标。
+
+- FX30 清单使用 MenuUI → Canvas → Grid，配套 Menu Layout。`PILOT_CANVAS_LAB=1 PILOT_GRID_LAB=1 PILOT_MENU_LAYOUT_LAB=1`。Canvas 负责示波、曲线和测光源；LCDCal 仍独立注册选项。升级旧卡见 [SD 更新说明](../sd_update.md)。
+- FX30 使用 44×30 OPD 统计而非逐像素视频。暗色卡片、刻度、双层填充、两次平滑与高亮轮廓适配 170×94 面板。填充与轮廓共用逐列 Q8 高度，边缘按覆盖率分配透明度。共享提交仍限 494 个矩形；槽 0 的 Sprite 预留 2784 个矩形（每列两段填充和至多三段边缘，加标题刻度），槽 1 不变。扩容后需真机验证分配、刷新负载及 LCD 重绑。直方图横轴是信号值，纵轴是相对频数。默认尺寸下轮廓为 1 像素，陡坡用单列连接。测光与图层直接调用，不再查找外部示波模块。
+- 监看工具 → 示波抗锯齿：四种图表共用，当前会话默认开，关闭后按整像素绘制，不改变曲线、数据来源或填充对齐。
+- Grid 沿用 G1 预设编号，追加三分、三分加对角、十字；1:1、2.39:1、2.35:1 仍在画幅设置里。Sigma UI 仅为可选测试模块，依赖验证过的输入/显示会话；模块列表只读，不写清单。勿直接用测试包覆盖整卡。
+
+## ILCE-6700
+
 为 ILCE-6700（固件 2.00）提供 Live View 原生画布绘制引擎与实时波形图/示波器悬浮组件，模块文件为 `pilot_canvas.so`。
 
 <table>

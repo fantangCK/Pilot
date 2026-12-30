@@ -7,6 +7,7 @@ flags=(-O2)
 libs=()
 extra=()
 model=PILOT_MODEL_FX30
+runtime=${PILOT_A6700_SYSROOT:-}
 case "$name" in
   looks)
     case "${PILOT_LOOK_TONE:-0}" in
@@ -40,6 +41,7 @@ case "$name" in
     esac ;;
   lcdcal) libs=(-l:libm.so.6) ;;
   pilot_canvas)
+    extra+=("$root/pilot_canvas/fx30_scopes.c")
     libs=(-l:libpthread.so.0)
     case ${PILOT_LCDCAL_EMBED:-0} in
       0) ;;
@@ -59,7 +61,19 @@ case "$name" in
       1) flags+=(-DPILOT_PHOTO_EXPOSURE=1 -Wl,-z,nodelete) ;;
       *) echo 'PILOT_PHOTO_EXPOSURE must be 0 or 1' >&2; exit 2 ;;
     esac ;;
-  checks|playback|monitor|menu_layout|sigma_ui) libs=(-l:libpthread.so.0) ;;
+  menu_layout)
+    target=${PILOT_MODEL:-fx30}
+    case $target in
+      fx30) sys=${PILOT_FX30_SYSROOT:-${PILOT_A6700_SYSROOT:-}} ;;
+      a6700) sys=${PILOT_A6700_SYSROOT:-} ;;
+      a7c2) sys=${PILOT_A7C2_SYSROOT:-} ;;
+      *) echo "Unsupported layout target: $target" >&2; exit 2 ;;
+    esac
+    model=PILOT_MODEL_${target^^}
+    runtime=${PILOT_SYSROOT:-$sys}
+    [[ -f $runtime/lib/libc.so.6 && -n $runtime ]] || { echo 'Missing camera sysroot' >&2; exit 2; }
+    libs=(-l:libpthread.so.0) ;;
+  checks|playback|sigma_ui) libs=(-l:libpthread.so.0) ;;
   burst|cardspeed)
     model=${PILOT_MODEL_MACRO:-PILOT_MODEL_FX30}
     libs=(-l:libpthread.so.0)
@@ -72,7 +86,9 @@ if [[ $name == lcdcal || ( $name == pilot_canvas && ${PILOT_LCDCAL_EMBED:-0} == 
   [[ ${PILOT_LCDCAL_LIVE_LAB:-0} == 0 ]] || { echo 'FX30 red trial retired' >&2; exit 2; }
 fi
 base=pilot_${name#pilot_}
-out=${2:-$root/$name/build/$base.so}
+default=$root/$name/build/$base.so
+if [[ $name == menu_layout && $model != PILOT_MODEL_FX30 ]]; then default=$root/$name/build/${base}_$target.so; fi
+out=${2:-$default}
 mkdir -p "$(dirname "$out")"
 dest=$out
 stage=$(mktemp -d "$(dirname "$out")/.pilot-build.XXXXXX")
@@ -85,7 +101,7 @@ case $name in sigma_ui|pilot_canvas) source="$root/$name/${base}_fx30.c" ;; esac
   -fno-stack-protector -fPIC -fvisibility=hidden -Wall -Wextra -Werror -D"$model" \
   -I"$sdk/patch" -I"$sdk/sdk" -I"$sdk/modules/menu_ui" -shared -nostdlib \
   -Wl,-soname,$base.so,--no-undefined,--no-as-needed,--build-id=none,-z,max-page-size=0x1000 \
-  "$source" "${extra[@]}" -L"${PILOT_A6700_SYSROOT:?}/lib" \
+  "$source" "${extra[@]}" -L"${runtime:?}/lib" \
   "${libs[@]}" -l:libdl.so.2 -l:libc.so.6 -lgcc -o "$out"
 if [[ $name == burst ]]; then
   "${AARCH64_STRIP:-aarch64-linux-gnu-strip}" --strip-unneeded "$out"

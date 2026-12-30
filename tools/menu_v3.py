@@ -59,7 +59,7 @@ edit(s[start:end], """    size_t mod_idx = (size_t)(uintptr_t)g_active_page->use
         if (row->target_page) return 0;
         if (row->kind!=PILOT_UI_COMP_TOGGLE || mod_idx>=FX_GROUPS || row_idx>=FX_ROWS) return 1;
         const FxRow *r=fx_visible_row(mod_idx,row_idx);
-        size_t owner=fx_owner(r->module);
+        size_t owner=fx_owner(fx_row_module(r));
         PilotUiOption *source=fx_find(r,owner);
         if (!source) return 1;
         if (r==&fx_groups[0].rows[3]) {
@@ -88,7 +88,7 @@ for ret in ('return;', 'return 1;'):
         size_t group=(uintptr_t)g_active_page->user_data;
         if(group<FX_GROUPS && row_idx<FX_ROWS && row_idx<g_active_page->component_count) {
             const FxRow *r=fx_visible_row(group,row_idx);
-            if(fx_owner(r->module)==mod_idx) opt=fx_find(r,mod_idx);
+            if(fx_owner(fx_row_module(r))==mod_idx) opt=fx_find(r,mod_idx);
         }
     } else if(active_opt_array(mod_idx,&opts,&opt_cnt) && row_idx<opt_cnt) opt=&opts[fx_option_source(mod_idx,opts,opt_cnt,row_idx)];
     if(!opt) """+ret)

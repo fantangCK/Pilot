@@ -11,15 +11,15 @@ static void opd_log(const char *message)
     if(meter_log && meter_log->print) meter_log->print(message);
 }
 
-#include "../pilot_canvas/monitor_layer.h"
+#include "scope_layer.h"
 /* Only opd_delivery owns the lease. No direct LCD or legacy menu fallback. */
-static const FxCanvasMonitor *canvas;
+static const FxScopeLayer *canvas;
 static uint64_t opd_layer;
+static int scope_aa=1; /* Session preference, protected by opd_delivery. */
 static const char *opd_acquire(void)
 {
     if(opd_layer) return NULL;
-    FxCanvasGet get=dlsym(RTLD_DEFAULT,"pilot_fx30_canvas_monitor_v1");
-    canvas=get ? get() : NULL;
+    canvas=fx_scope_layer();
     if(!canvas) return "Canvas unavailable";
     if(canvas->abi!=FX_CANVAS_ABI || !canvas->create || !canvas->blit || !canvas->destroy)
         return "Canvas version mismatch";
@@ -28,22 +28,32 @@ static const char *opd_acquire(void)
     opd_layer=next;
     return opd_layer ? NULL : "Canvas busy or LCD unavailable";
 }
-static const char *opd_present(const uint16_t *pixels)
+static const char waiting_lcd[]="OPD waiting for LCD";
+static const char *opd_present(int draw)
 {
-    if(pixels) {
+    if(draw) {
+        int existing=opd_layer!=0;
         const char *error=opd_acquire();
         if(error) return error;
-        if(canvas->blit(opd_layer,pixels,PILOT_OPD_WIDTH,PILOT_OPD_HEIGHT)==1) return NULL;
+        int ok=fx_scope_draw(opd_layer,&delivery_scope,opd.mode,opd.curve,scope_aa);
+        if(ok==1) return NULL;
+        /* A menu switch can race LCD detach or renewal. Keep the old
+         * lease so the worker can see RENEW and sample the new host.
+         * A zero receipt alone is normal; only defer after a failed blit. */
+        if(existing && canvas->tick) {
+            uint64_t tick=canvas->tick(opd_layer);
+            if(!tick || tick==FX_CANVAS_RENEW) return waiting_lcd;
+        }
     }
     if(opd_layer && !canvas->destroy(opd_layer))
-        return pixels ? "Canvas rejected; clear failed" : "Canvas clear failed";
+        return draw ? "Canvas rejected; clear failed" : "Canvas clear failed";
     opd_layer=0;
-    return pixels ? "Canvas rejected" : NULL;
+    return draw ? "Canvas rejected" : NULL;
 }
 
 #include "opd_live.inc"
 
-int pilot_monitor_bind_opd_v1(int available)
+int fx_scope_bind_opd_v1(int available)
 {
     pthread_mutex_lock(&opd_delivery);
     opd_live_stop();
@@ -56,14 +66,14 @@ int pilot_monitor_bind_opd_v1(int available)
     options[OPD_SOURCE].action_text="Read";
     pthread_mutex_unlock(&opd_lock);
     if(clear) {
-        const char *error=opd_present(NULL);
+        const char *error=opd_present(0);
         opd_log(error ? error : "OPD panel cleared: source reset");
     }
     pthread_mutex_unlock(&opd_delivery);
     return available==1;
 }
 
-int pilot_monitor_opd_source_v1(void)
+int fx_scope_opd_source_v1(void)
 {
     pthread_mutex_lock(&opd_lock);
     int received=opd.sequence!=0 || snapshot.valid;
@@ -75,6 +85,15 @@ static void opd_change(PilotUiOption *o,void *unused)
 {
     (void)unused;
     pthread_mutex_lock(&opd_delivery);
+    if(o==options+OPD_AA) {
+        /* Repaint only the last delivery. Never acquire a layer, read CP,
+         * reset the curve or restart a parked worker for a display toggle. */
+        o->value=scope_aa=!!o->value;
+        if(opd_layer && opd.mode!=OPD_OFF && snapshot.valid)
+            (void)fx_scope_draw(opd_layer,&delivery_scope,opd.mode,opd.curve,scope_aa);
+        pthread_mutex_unlock(&opd_delivery);
+        return;
+    }
     opd_live_stop();
     pthread_mutex_lock(&opd_lock);
     int scope=o==options+OPD_SCOPE,source=o==options+OPD_SOURCE;
@@ -102,7 +121,7 @@ static void opd_change(PilotUiOption *o,void *unused)
     /* Render while holding the snapshot lock; never call the menu or log
      * service under it. opd_delivery fences mode changes and live submissions. */
     int draw=snapshot.valid && opd.mode!=OPD_OFF;
-    if(draw && !meter_render_locked(opd_pixels)) {
+    if(draw && !meter_render_locked(NULL,1)) {
         draw=snapshot.valid=0;
         options[OPD_SCOPE].value=opd.mode=OPD_OFF;
         missing=options[OPD_SOURCE].action_text="OPD render failed";
@@ -117,9 +136,14 @@ static void opd_change(PilotUiOption *o,void *unused)
     const char *message=NULL;
     int logged=0;
     if(draw) {
-        const char *error=opd_present(opd_pixels);
+        const char *error=opd_present(1);
         snprintf(result,sizeof result,"%s: %s",error ? error : "OPD panel accepted",details);
-        if(!error) {
+        if(error==waiting_lcd) {
+            if(!opd_live_start()) {
+                error=opd_present(0);
+                snprintf(result,sizeof result,"%s",error ? error : "OPD worker unavailable");
+            }
+        } else if(!error) {
             opd_log(result);
             logged=1;
             if(opd_live_start()) snprintf(result,sizeof result,"OPD %s / %s",scopes[mode],curves[opd.curve]);
@@ -127,7 +151,7 @@ static void opd_change(PilotUiOption *o,void *unused)
         }
         message=result;
     } else if(off || invalid || missing) {
-        const char *error=opd_present(NULL);
+        const char *error=opd_present(0);
         message=off ? "OPD Off" : invalid ? "Invalid OPD selection" : missing;
         if(error && off) {
             snprintf(result,sizeof result,"OPD Off: %s",error);
@@ -142,7 +166,7 @@ static void opd_change(PilotUiOption *o,void *unused)
     pthread_mutex_unlock(&opd_delivery);
 }
 
-int pilot_monitor_submit_opd_v1(const PilotMonitorOpdFrameV1 *f,uint16_t *panel,size_t capacity)
+int fx_scope_submit_opd_v1(const FxOpdFrame *f,uint16_t *panel,size_t capacity)
 {
     if(!f || !f->grid || !f->sequence || !panel || capacity<PILOT_OPD_PIXELS*sizeof *panel) return 0;
     uintptr_t src=(uintptr_t)f->grid,dst=(uintptr_t)panel;

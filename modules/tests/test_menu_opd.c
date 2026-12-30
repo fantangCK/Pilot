@@ -1,14 +1,17 @@
-/* Exercise the Canvas LCD renderer with real Monitor panels and a mock
+/* Exercise the Canvas LCD renderer with real Scope panels and a mock
  * libObj. No camera addresses, CP reader, or native display required. */
 #include <assert.h>
 #include <dlfcn.h>
 #include <pthread.h>
 #include <stdio.h>
-#include "../monitor/opd_panel.h"
+#include "../pilot_canvas/opd_panel.h"
 static int g_lv_ui_available;
 static pthread_mutex_t g_lv_render_lock=PTHREAD_MUTEX_INITIALIZER;
 #include "../../tools/menu_canvas_host.inc"
 #include "../pilot_canvas/pilot_canvas_fx30.c"
+#ifndef TEST_REAL_SCOPES
+PilotStatus fx_scope_init(const PilotApi *api) { return api?PILOT_STATUS_OK:PILOT_STATUS_INVALID_ARGUMENT; }
+#endif
 static int ctor,binds,calls,colors,white,shown,visible,notified,updates;
 static void set_parent(void *s,void *w) {
     uintptr_t parent=w ? ((uintptr_t)w+0x100)|3u : 0;
@@ -26,16 +29,16 @@ static void *instance;
 void construct(void *s) __asm__("_ZN2ux6gfxeng6SpriteC1Ev");
 void construct(void *s) { assert(!ctor++); instance=s; }
 void attach(void *w,void *s,uint16_t n) __asm__("_ZN2ux6wgtsys6Widget10initSpriteERNS_6gfxeng6SpriteEt");
-void attach(void *w,void *s,uint16_t n) { assert(w && s==instance && n==FX_OPD_CAP); ++binds;set_parent(s,w); }
+void attach(void *w,void *s,uint16_t n) { assert(w && s==instance && (n==FX_SCOPE_CAP || n==FX_OPD_CAP)); ++binds;set_parent(s,w); }
 void count(void *s,uint16_t n) __asm__("_ZN2ux6gfxeng6Sprite13setCurRectNumEt");
-void count(void *s,uint16_t n) { assert(s==instance && n<=FX_OPD_CAP); shown=n; }
+void count(void *s,uint16_t n) { assert(s==instance && n<=FX_SCOPE_CAP); shown=n; }
 void pos(void *s,uint16_t i,const float *p) __asm__("_ZN2ux6gfxeng6Sprite10setRectPosEtRKNS_4core7Vector2E");
-void pos(void *s,uint16_t i,const float *p) { assert(s==instance && i<FX_OPD_CAP && p[0]>=0 && p[0]<640 && p[1]>=0 && p[1]<480); ++calls; }
+void pos(void *s,uint16_t i,const float *p) { assert(s==instance && i<FX_SCOPE_CAP && p[0]>=0 && p[0]<640 && p[1]>=0 && p[1]<480); ++calls; }
 void size_rect(void *s,uint16_t i,float w,float h) __asm__("_ZN2ux6gfxeng6Sprite11setRectSizeEtff");
-void size_rect(void *s,uint16_t i,float w,float h) { assert(s==instance && i<FX_OPD_CAP && w>0 && h>0); }
+void size_rect(void *s,uint16_t i,float w,float h) { assert(s==instance && i<FX_SCOPE_CAP && w>0 && h>0); }
 void color(void *s,uint16_t i,const uint8_t *p) __asm__("_ZN2ux6gfxeng6Sprite12setRectColorEtRKN6stella6CColorE");
 void color(void *s,uint16_t i,const uint8_t *p) {
-    assert(s==instance && i<FX_OPD_CAP && p[3]>0);
+    assert(s==instance && i<FX_SCOPE_CAP && p[3]>0);
     if(p[3]==255) {
         int mask=(p[0]==255)+2*(p[1]==255)+4*(p[2]==255);
         colors|=mask;
@@ -52,7 +55,7 @@ int main(void) {
     }
     PilotApi api={.abi_version=PILOT_ABI_VERSION,.struct_size=sizeof api};
     assert(pilot_module_init(&api)==PILOT_STATUS_OK);
-    const FxCanvasMonitor *c=pilot_fx30_canvas_monitor_v1();
+    const FxScopeLayer *c=fx_scope_layer();
     assert(c && c->abi==FX_CANVAS_ABI && !c->create());
     g_lv_ui_available=1;
     generation=FX_CANVAS_RENEW-1;

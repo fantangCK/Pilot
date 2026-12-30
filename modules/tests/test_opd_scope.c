@@ -1,6 +1,6 @@
 #include <assert.h>
 #include <stdio.h>
-#include "../monitor/opd_panel.h"
+#include "../pilot_canvas/opd_panel.h"
 
 static void put(uint8_t *p,unsigned value)
 {

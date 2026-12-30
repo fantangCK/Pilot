@@ -13,5 +13,5 @@ typedef struct {
     /* LCD passes for the current submission only. RENEW: validated new host,
      * discard in-flight work and acquire a new layer before sampling. */
     uint64_t (*tick)(uint64_t);
-} FxCanvasMonitor;
-typedef const FxCanvasMonitor *(*FxCanvasGet)(void);
+} FxScopeLayer;
+const FxScopeLayer *fx_scope_layer(void);

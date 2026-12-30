@@ -1,7 +1,7 @@
 /* Offline replay only. stdin: complete little-endian RGGB grid; stdout: PPM
  * (Luma, Parade / Wave, Histogram). Use a binary-safe shell for redirection. */
 #include <stdio.h>
-#include "../modules/monitor/opd_panel.h"
+#include "../modules/pilot_canvas/opd_panel.h"
 
 int main(int argc,char **argv)
 {

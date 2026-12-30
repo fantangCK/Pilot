@@ -9,7 +9,7 @@ static const char *const group_names[FX_LAYOUT_GROUPS]={
 };
 /* v1 block ordering. v2 additionally gives every custom row its own ID. */
 static const char *const members[FX_LAYOUT_GROUPS][5]={
-    {"videomodel","usbssd"},{"looks"},{"monitor","checks","grid"},
+    {"videomodel","usbssd"},{"looks"},{"canvas","checks","grid"},
     {"precapture","usbssd","checks"} /* checks: legacy v1 layouts, no photo row */,{"playback"},{"fan","checks"},{"sdb"},
     {"videomodel","checks","menu_ui","usbssd"},{NULL}
 };
@@ -45,6 +45,7 @@ static int module_id(const char *s,int group) {
     }
     size_t n=strlen(s);
     for(int i=0;i<FX_LAYOUT_MODULES;i++) {
+        if(!*fx_layout_modules[i]) continue;
         const char *stem=fx_layout_modules[i]+6;
         if(strlen(stem)==n+3 && !memcmp(s,stem,n)) return i;
     }
@@ -54,7 +55,7 @@ static int module_id(const char *s,int group) {
 static const struct { const char *key,*ids[FX_LAYOUT_ITEMS]; } pages[FX_LAYOUT_PAGES]={
     {"video_items",{"mode","remember","auto_restore","reset","ssd_status"}},
     {"looks_items",{"look","check","restore"}},
-    {"monitoring_items",{"scope","curve","source","temperature","composition"}},
+    {"monitoring_items",{"scope","curve","source","temperature","composition","antialias"}},
     {"photo_items",{"precapture","duration","status","save_ssd"}},
     {"playback_items",{"aspect","status","recovery","lcdcal"}},
     {"cooling_items",{"fan","sensor","body","battery","peak"}},
@@ -126,13 +127,20 @@ static int parse_layout(const char *p,FxLayout *out) {
     return (int)version;
 }
 __attribute__((visibility("default")))
-int pilot_fx30_menu_layout_v1(FxLayout *out,size_t bytes) {
+int pilot_menu_layout_v1(FxLayout *out,size_t bytes) {
     if(!out || (bytes!=sizeof current && bytes!=offsetof(FxLayout,items))) return 0;
     pthread_mutex_lock(&lock);
     memcpy(out,&current,bytes);
     pthread_mutex_unlock(&lock);
     return 1;
 }
+/* Older FX30 MenuUI hosts still import the body-specific name. */
+#ifdef PILOT_MODEL_FX30
+__attribute__((visibility("default")))
+int pilot_fx30_menu_layout_v1(FxLayout *out,size_t bytes) {
+    return pilot_menu_layout_v1(out,bytes);
+}
+#endif
 static void change(PilotUiOption *,void *);
 static PilotUiOption actions_layout[]={
     {.label="Reload Layout",.kind=PILOT_UI_OPT_ACTION,.on_change=change},
@@ -159,8 +167,8 @@ static void change(PilotUiOption *o,void *user) {
     current=next;
     pthread_mutex_unlock(&lock);
     actions_layout[0].action_text=o==actions_layout?"JSON loaded":"Default";
-    if(layout_log && layout_log->print) layout_log->print(version==2 ? "FX30_LAYOUT loaded v2" :
-        version==1 ? "FX30_LAYOUT loaded v1" : "FX30_LAYOUT session default");
+    if(layout_log && layout_log->print) layout_log->print(version==2 ? "PILOT_LAYOUT loaded v2" :
+        version==1 ? "PILOT_LAYOUT loaded v1" : "PILOT_LAYOUT session default");
 }
 __attribute__((visibility("default")))
 PilotStatus pilot_module_init(const PilotApi *api) {

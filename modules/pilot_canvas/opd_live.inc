@@ -8,7 +8,6 @@ static struct {
     unsigned frames,busy;
     int running;
 } live;
-static uint16_t opd_pixels[PILOT_OPD_PIXELS];
 
 static void opd_live_stop(void)
 {
@@ -34,7 +33,7 @@ static void *opd_worker(void *unused)
             continue;
         }
         if(tick==FX_CANVAS_RENEW) {
-            const char *err=opd_present(NULL);
+            const char *err=opd_present(0);
             if(!err) err=opd_acquire();
             if(err) {
                 opd_live_stop();
@@ -72,11 +71,16 @@ static void *opd_worker(void *unused)
         live.busy=0;
         pthread_mutex_lock(&opd_lock);
         snapshot=candidate;
-        int draw=meter_render_locked(opd_pixels);
+        int draw=meter_render_locked(NULL,1);
         pthread_mutex_unlock(&opd_lock);
-        const char *error=draw ? opd_present(opd_pixels) : status;
+        const char *error=draw ? opd_present(1) : status;
+        if(error==waiting_lcd) {
+            live.last=0;
+            pthread_mutex_unlock(&opd_delivery);
+            continue;
+        }
         if(error) {
-            if(!draw) (void)opd_present(NULL);
+            if(!draw) (void)opd_present(0);
             opd_live_stop();
             opd_log(error);
             (void)pilot_ui_show_text(error,2000);

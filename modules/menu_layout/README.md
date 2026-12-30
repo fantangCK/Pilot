@@ -2,7 +2,13 @@
 
 这是 Pilot V3 的可选显示模块。**位置指菜单里的顺序**，不是取景画布坐标、Sony 菜单位置或 DSO 加载顺序。它只能排列已有页面、已知模块和 FX30 自定义菜单行，不能加载代码、创建动作、切换模块、改选项值或改动 `modules.json`。不向卡写布局。
 
+## 多机型接口
+
+这是 fork 扩展，并非上游内置菜单。`PILOT_MODEL=fx30|a6700|a7c2` 选择目标，使用对应 `PILOT_SYSROOT` 单独构建。实现 `pilot_menu_layout_v1` 的显示策略接口；FX30 还保留旧符号。只有使用相同页面 ID 和行顺序的 MenuUI 主机才能消费该布局。A6700/A7C2 仅验证解析器及构建，不会自动改造上游菜单，不作为已支持机型发布。
+
 ## 全页布局 v2
+
+`monitoring_items` 的 `antialias` 对应示波抗锯齿。示波器由 `canvas` 提供，构图由 `grid` 提供。旧布局的 `modules` 和 `monitoring` 数组中将 `monitor` 改为 `canvas` 并去重，保留 `monitoring_items`。旧模块编号 10 留空以保持布局 ABI；未迁移的旧标识会导致布局校验失败。
 
 [layout.json](layout.json) 是完整可编辑模板。`groups` 排首页，`modules` 排模块管理。九个 `<分组>_items` 数组排分组内的行，`grid_items`、`framing_items`、`style_items`、`presets_items` 分别排构图首页、画幅、样式、预设与微调。只需移动数组中的 ID，不能跨页搬动动作。未列出的行按既有块优先级和内置顺序补齐，未注册的项在精简模式下隐藏。比如 `"settings_items":["manage","reload"]` 把模块管理和重载放到前两行。恢复入口始终保留。
 
@@ -31,8 +37,8 @@
   "version": 1,
   "compact": true,
   "groups": ["monitoring", "photo", "looks", "cooling"],
-  "modules": ["monitor", "grid", "looks", "fan", "checks"],
-  "monitoring": ["grid", "monitor", "checks"]
+  "modules": ["canvas", "grid", "looks", "fan", "checks"],
+  "monitoring": ["grid", "canvas", "checks"]
 }
 ```
 
@@ -45,7 +51,7 @@
 |---|---|
 | `video` | `videomodel`, `usbssd` |
 | `looks` | `looks` |
-| `monitoring` | `monitor`, `checks`, `grid` |
+| `monitoring` | `canvas`, `checks`, `grid` |
 | `photo` | `precapture`, `usbssd`。兼容旧布局中的 `checks`，不再显示 ADC14 |
 | `playback` | `playback`。配套新版可用 `playback_items` 的 `lcdcal` 行调整 LCD 校色预览位置 |
 | `cooling` | `fan`, `checks` |
@@ -53,7 +59,7 @@
 | `diagnostics` | `videomodel`, `checks`, `menu_ui`, `usbssd` |
 | `settings` | 不接受同名模块块字段；v2 用 `settings_items` 排行 |
 
-`modules` 还接受 `raw`, `burst`, `cardspeed`, `canvas`, `sigma_ui`, `fwverify`, `menu_layout`。如只想将机身监看放第一，使用 `{"version":1,"groups":["monitoring"]}`。
+`modules` 还接受 `raw`, `burst`, `cardspeed`, `sigma_ui`, `fwverify`, `menu_layout`。如只想将机身监看放第一，使用 `{"version":1,"groups":["monitoring"]}`。
 
 ## 原厂功能边界
 

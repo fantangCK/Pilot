@@ -1,6 +1,17 @@
 #include <assert.h>
 #include <stdio.h>
-#include "../monitor/pilot_monitor.c"
+#include "../pilot_canvas/fx30_scopes.c"
+#if defined(TEST_NO_PANEL) && !defined(TEST_REAL_SCOPES)
+const FxScopeLayer *fx_scope_layer(void) { return NULL; }
+#endif
+#ifndef TEST_REAL_SCOPES
+int fx_scope_draw(uint64_t h,const PilotMeterScope *s,int mode,int curve,int aa) {
+    static uint16_t panel[PILOT_OPD_PIXELS];
+    (void)curve; (void)aa;
+    opd_panel(s,mode,panel);
+    return canvas->blit(h,panel,PILOT_OPD_WIDTH,PILOT_OPD_HEIGHT);
+}
+#endif
 static char message[96],logged[128];
 static PilotStatus mock_log(const char *text)
 {
@@ -33,18 +44,13 @@ static int mock_blit(uint64_t layer,const uint16_t *pixels,unsigned width,unsign
     visible=1;
     return 1;
 }
-static FxCanvasMonitor mock_canvas={FX_CANVAS_ABI,mock_create,mock_blit,mock_destroy,NULL};
-const FxCanvasMonitor *pilot_fx30_canvas_monitor_v1(void) { return &mock_canvas; }
+static FxScopeLayer mock_canvas={FX_CANVAS_ABI,mock_create,mock_blit,mock_destroy,NULL};
+const FxScopeLayer *fx_scope_layer(void) { return &mock_canvas; }
 #endif
 PilotStatus pilot_ui_text_show_v1(const char *text,uint32_t ms)
 {
     assert(ms==2000);
     snprintf(message,sizeof message,"%s",text);
-    return PILOT_STATUS_OK;
-}
-PilotStatus pilot_ui_register_options_v1(const char *name,PilotUiOption *opts,size_t count)
-{
-    assert(!strcmp(name,"pilot_monitor.so") && opts==options && count==COUNT);
     return PILOT_STATUS_OK;
 }
 static void set(int i,int v) { options[i].value=v; options[i].on_change(options+i,NULL); }
@@ -54,23 +60,23 @@ static void test_opd(void)
     static uint16_t buf[PILOT_OPD_PIXELS+2];
     uint16_t *panel=buf+1;
     size_t bytes=PILOT_OPD_PIXELS*sizeof *panel;
-    PilotMonitorOpdFrameV1 f={grid,sizeof grid,44,32,UINT32_MAX};
-#define SUBMIT() pilot_monitor_submit_opd_v1(&f,panel,bytes)
+    FxOpdFrame f={grid,sizeof grid,44,32,UINT32_MAX};
+#define SUBMIT() fx_scope_submit_opd_v1(&f,panel,bytes)
     memset(buf,0xa5,sizeof buf);
     set(OPD_SCOPE,1); set(OPD_SOURCE,0);
     assert(!options[OPD_SCOPE].value && !strcmp(options[OPD_SOURCE].action_text,"No OPD source"));
-    assert(!SUBMIT() && !pilot_monitor_opd_source_v1());
-    assert(pilot_monitor_bind_opd_v1(1));
+    assert(!SUBMIT() && !fx_scope_opd_source_v1());
+    assert(fx_scope_bind_opd_v1(1));
     set(OPD_CURVE,1); assert(!options[OPD_CURVE].value && !strcmp(message,"Waiting for OPD"));
-    assert(!pilot_monitor_submit_opd_v1(&f,panel,bytes-1));
-    assert(!pilot_monitor_submit_opd_v1(&f,buf,SIZE_MAX));
-    PilotMonitorOpdFrameV1 overlap=f; overlap.grid=(uint8_t *)panel;
+    assert(!fx_scope_submit_opd_v1(&f,panel,bytes-1));
+    assert(!fx_scope_submit_opd_v1(&f,buf,SIZE_MAX));
+    FxOpdFrame overlap=f; overlap.grid=(uint8_t *)panel;
     memset(panel,0,sizeof grid);
-    assert(!pilot_monitor_submit_opd_v1(&overlap,panel,bytes));
+    assert(!fx_scope_submit_opd_v1(&overlap,panel,bytes));
     grid[sizeof grid-1]=16;
-    assert(!SUBMIT() && !pilot_monitor_opd_source_v1());
+    assert(!SUBMIT() && !fx_scope_opd_source_v1());
     grid[sizeof grid-1]=0;
-    assert(!SUBMIT() && pilot_monitor_opd_source_v1() && !panel[0]);
+    assert(!SUBMIT() && fx_scope_opd_source_v1() && !panel[0]);
     set(OPD_SOURCE,0); assert(!strcmp(options[OPD_SOURCE].action_text,"OPD received"));
     set(OPD_SCOPE,1); assert(!SUBMIT());
     f.sequence=0; assert(!SUBMIT());
@@ -90,7 +96,7 @@ static void test_opd(void)
         set(OPD_SCOPE,mode); f.sequence++; assert(SUBMIT());
     }
     set(OPD_SCOPE,5); f.sequence++; assert(!SUBMIT());
-    assert(!pilot_monitor_bind_opd_v1(0) && !pilot_monitor_opd_source_v1());
+    assert(!fx_scope_bind_opd_v1(0) && !fx_scope_opd_source_v1());
     assert(!options[OPD_CURVE].value && !SUBMIT());
 #undef SUBMIT
 }
@@ -120,7 +126,7 @@ static PilotStatus mock_read(uint64_t addr,void *dst,size_t len)
 }
 static void test_menu_panel(void)
 {
-    pilot_monitor_bind_opd_v1(0);
+    fx_scope_bind_opd_v1(0);
     reads=0;
     for(size_t i=0;i<44*30*8;i+=2) sample[i]=112;
     set(OPD_SCOPE,OPD_LUMA);
@@ -130,7 +136,7 @@ static void test_menu_panel(void)
 #else
     assert(presented==1 && visible && strstr(message,"Luma") && strstr(logged,"accepted"));
     static uint16_t expected[PILOT_OPD_PIXELS];
-    assert(pilot_monitor_copy_snapshot_v1(expected,sizeof expected) && !memcmp(last,expected,sizeof last));
+    assert(fx_scope_copy_snapshot_v1(expected,sizeof expected) && !memcmp(last,expected,sizeof last));
     set(OPD_SCOPE,OPD_PARADE);
     assert(presented==2 && reads==10 && memcmp(last,expected,sizeof last));
     memcpy(expected,last,sizeof last);
@@ -152,7 +158,7 @@ static void test_menu_panel(void)
     set(OPD_SCOPE,OPD_HIST);
     assert(visible && presented==7 && reads==30);
     fail_at=35; set(OPD_SOURCE,0);
-    assert(!visible && !pilot_monitor_opd_source_v1() && !options[OPD_SCOPE].value);
+    assert(!visible && !fx_scope_opd_source_v1() && !options[OPD_SCOPE].value);
     assert(reads==35 && strstr(message,"read failed") && strstr(logged,"read failed"));
     fail_at=0; set(OPD_SCOPE,OPD_LUMA);
     assert(visible && presented==8 && reads==45);
@@ -174,7 +180,7 @@ static void test_menu_panel(void)
     set(OPD_SCOPE,OPD_LUMA);
     assert(visible);
 #endif
-    pilot_monitor_bind_opd_v1(0);
+    fx_scope_bind_opd_v1(0);
 #ifndef TEST_NO_PANEL
     assert(!visible);
 #endif
@@ -187,7 +193,7 @@ static void test_camera(PilotApi *api)
     static const PilotLogApi log={.print=mock_log};
     api->log=&log;
     api->feature_flags=PILOT_FEATURE_CP_MEMORY;api->cp_mem=&cp;
-    assert(pilot_module_init(api)==PILOT_STATUS_OK && !reads);
+    assert(fx_scope_init(api)==PILOT_STATUS_OK && !reads);
     test_menu_panel();
     set(OPD_SCOPE,OPD_OFF); assert(!reads);
     bad_fw=1; set(OPD_SCOPE,OPD_LUMA);
@@ -195,46 +201,47 @@ static void test_camera(PilotApi *api)
     reads=bad_fw=0; unstable=1; set(OPD_SCOPE,OPD_LUMA);
     assert(reads==7 && !options[OPD_SCOPE].value && !strcmp(message,"OPD busy; retry"));
     reads=unstable=0; set(OPD_SCOPE,OPD_LUMA);
-    assert(reads && pilot_monitor_opd_source_v1() && options[OPD_SCOPE].value==OPD_LUMA);
+    assert(reads && fx_scope_opd_source_v1() && options[OPD_SCOPE].value==OPD_LUMA);
     assert(strstr(options[OPD_SOURCE].action_text,"44x30"));
-    bad_fw=1; reads=0; pilot_monitor_bind_opd_v1(0); set(OPD_SOURCE,0); assert(!pilot_monitor_opd_source_v1() && reads==1);
-    reads=bad_fw=0; rebase=3; pilot_monitor_bind_opd_v1(0); set(OPD_SOURCE,0); assert(!pilot_monitor_opd_source_v1() && reads==3);
-    reads=rebase=0; pilot_monitor_bind_opd_v1(0); set(OPD_SOURCE,0); assert(pilot_monitor_opd_source_v1());
+    bad_fw=1; reads=0; fx_scope_bind_opd_v1(0); set(OPD_SOURCE,0); assert(!fx_scope_opd_source_v1() && reads==1);
+    reads=bad_fw=0; rebase=3; fx_scope_bind_opd_v1(0); set(OPD_SOURCE,0); assert(!fx_scope_opd_source_v1() && reads==3);
+    reads=rebase=0; fx_scope_bind_opd_v1(0); set(OPD_SOURCE,0); assert(fx_scope_opd_source_v1());
     sample[10560+95]=sample[10560+127]=0x80;
     sample[0]=0xfe;sample[1]=0xff;sample[3]=1;
-    reads=0;set(OPD_SOURCE,0); assert(pilot_monitor_opd_source_v1());
+    reads=0;set(OPD_SOURCE,0); assert(fx_scope_opd_source_v1());
     assert(strstr(options[OPD_SOURCE].action_text,"44x30"));
     unsigned total=reads;assert(total>=7 && total<16);
     set(OPD_SCOPE,OPD_LUMA);assert(options[OPD_SCOPE].value==OPD_LUMA);
     static uint16_t image[PILOT_OPD_PIXELS];
-    assert(pilot_monitor_copy_snapshot_v1(image,sizeof image) && image[0]);
-    assert(!pilot_monitor_copy_snapshot_v1(image,sizeof image-1));
-    reads=0;rebase=total;pilot_monitor_bind_opd_v1(0);set(OPD_SOURCE,0);assert(!pilot_monitor_opd_source_v1());
-    assert(!pilot_monitor_copy_snapshot_v1(image,sizeof image));
-    reads=rebase=0;fail_at=5;set(OPD_SOURCE,0);assert(!pilot_monitor_opd_source_v1() && reads==5);
-    reads=fail_at=0;unstable=1;pilot_monitor_bind_opd_v1(0);set(OPD_SOURCE,0);assert(!pilot_monitor_opd_source_v1() && reads==7);
-    unstable=0;sample[1]=0x20;pilot_monitor_bind_opd_v1(0);set(OPD_SOURCE,0);assert(pilot_monitor_opd_source_v1());
-    assert(pilot_monitor_bind_opd_v1(1));reads=0;set(OPD_SOURCE,0);assert(!reads);
-    pilot_monitor_bind_opd_v1(0);
+    assert(fx_scope_copy_snapshot_v1(image,sizeof image) && image[0]);
+    assert(!fx_scope_copy_snapshot_v1(image,sizeof image-1));
+    reads=0;rebase=total;fx_scope_bind_opd_v1(0);set(OPD_SOURCE,0);assert(!fx_scope_opd_source_v1());
+    assert(!fx_scope_copy_snapshot_v1(image,sizeof image));
+    reads=rebase=0;fail_at=5;set(OPD_SOURCE,0);assert(!fx_scope_opd_source_v1() && reads==5);
+    reads=fail_at=0;unstable=1;fx_scope_bind_opd_v1(0);set(OPD_SOURCE,0);assert(!fx_scope_opd_source_v1() && reads==7);
+    unstable=0;sample[1]=0x20;fx_scope_bind_opd_v1(0);set(OPD_SOURCE,0);assert(fx_scope_opd_source_v1());
+    assert(fx_scope_bind_opd_v1(1));reads=0;set(OPD_SOURCE,0);assert(!reads);
+    fx_scope_bind_opd_v1(0);
 }
 int main(int argc,char **argv)
 {
     PilotApi api={.abi_version=PILOT_ABI_VERSION,.struct_size=sizeof api};
-    assert(pilot_module_init(NULL)==PILOT_STATUS_INVALID_ARGUMENT);
-    assert(pilot_module_init(&api)==PILOT_STATUS_OK);
-    assert(COUNT==3 && !strcmp(options[0].label,"OPD Scope") &&
+    assert(fx_scope_init(NULL)==PILOT_STATUS_INVALID_ARGUMENT);
+    assert(fx_scope_init(&api)==PILOT_STATUS_OK);
+    size_t count=0; assert(pilot_fx30_scope_options_v1(&count)==options && count==COUNT);
+    assert(COUNT==4 && !strcmp(options[0].label,"OPD Scope") &&
            !strcmp(options[1].label,"OPD Curve") && !strcmp(options[2].label,"OPD Source"));
     test_opd();
     test_camera(&api);
     for(int i=1;i<argc;i++) {
         FILE *fp=fopen(argv[i],"rb"); assert(fp && fread(sample,1,sizeof sample,fp)==sizeof sample);fclose(fp);
-        set(OPD_SOURCE,0); assert(pilot_monitor_opd_source_v1());
+        set(OPD_SOURCE,0); assert(fx_scope_opd_source_v1());
         puts(options[OPD_SOURCE].action_text);
         static uint16_t pixels[PILOT_OPD_PIXELS];
         for(int mode=1;mode<=4;mode++) {
-            set(OPD_SCOPE,mode); assert(pilot_monitor_copy_snapshot_v1(pixels,sizeof pixels));
+            set(OPD_SCOPE,mode); assert(fx_scope_copy_snapshot_v1(pixels,sizeof pixels));
         }
     }
-    puts("OK: standalone OPD monitor, provider gating and panel lifecycle");
+    puts("OK: Canvas OPD scopes, provider gating and panel lifecycle");
     return 0;
 }

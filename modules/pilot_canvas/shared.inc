@@ -10,7 +10,7 @@ static void wake_lcd(void)
 }
 static CanvasSlot *shared_slot(uint64_t h)
 {
-    for(unsigned i=0;i<2;i++) if(h && slots[i].layer==h && !slots[i].monitor) return slots+i;
+    for(unsigned i=0;i<2;i++) if(h && slots[i].layer==h && !slots[i].scope_slot) return slots+i;
     return NULL;
 }
 /* Last queued frame reached our Sprite, not a physical display receipt.
@@ -40,7 +40,7 @@ static PilotStatus shared_create(uint64_t *out)
 {
     if(!out) return PILOT_STATUS_INVALID_ARGUMENT;
     pthread_mutex_lock(&fx_opd_lock);
-    /* Leave the first native slot free for Monitor whenever possible. */
+    /* Leave the first native slot free for OPD scopes whenever possible. */
     *out=reserve_slot(slots[1].layer ? slots : slots+1,0);
     pthread_mutex_unlock(&fx_opd_lock);
     return *out ? PILOT_STATUS_OK : PILOT_STATUS_CONFLICT;
@@ -133,14 +133,18 @@ static PilotStatus shared_paint(uint64_t h,const PilotCanvasLayerFrame *f,const 
         else { x=y=0; right=f->width; bottom=f->height; }
         for(int i=y;i<bottom;i++) memcpy(buf+i*f->width+x,src+i*stride+x,(right-x)*2u);
     }
-    struct fx_opd_frame next={.seq=seq+1};
+    /* Serialized by paint_lock; keep the frame off client thread stacks. */
+    static struct fx_opd_frame next;
+    next.seq=seq+1;
     pthread_mutex_unlock(&fx_opd_lock);
     int fits=pack_rects(&next,f,buf);
     pthread_mutex_lock(&fx_opd_lock);
     if(shared_slot(h)!=s || seq!=s->next.seq) goto done;
     if(!fits) { status=PILOT_STATUS_RANGE; goto done; }
     free(s->pixels); s->pixels=buf; buf=NULL;
-    s->width=f->width; s->height=f->height; s->next=next;
+    s->width=f->width; s->height=f->height;
+    s->next.seq=next.seq; s->next.count=next.count;
+    memcpy(s->next.rect,next.rect,next.count*sizeof *next.rect);
     __atomic_store_n(&s->requested,1,__ATOMIC_RELEASE);
     changed=1; status=PILOT_STATUS_OK;
 done:

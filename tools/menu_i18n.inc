@@ -65,7 +65,7 @@ static const char *fx30_menu_text(const char *module, const char *value, int zh)
         };
         for(size_t i=0;i<sizeof lcd/sizeof *lcd;i++)
             if(option_text_matches(value,lcd[i].en,lcd[i].cn)) return zh?lcd[i].cn:lcd[i].en;
-        return value;
+        if(strcmp(module,"pilot_canvas.so")) return value;
     }
     if (!strcmp(module,"pilot_precapture.so")) {
         static const struct { const char *en,*cn; } photo[]={
@@ -137,12 +137,12 @@ static const char *fx30_menu_text(const char *module, const char *value, int zh)
         for(size_t i=0;i<sizeof ssd/sizeof *ssd;i++)
             if(option_text_matches(value,ssd[i].en,ssd[i].cn)) return zh?ssd[i].cn:ssd[i].en;
     }
-    if ((strcmp(module,"pilot_monitor.so") && strcmp(module,"pilot_precapture.so") &&
+    if ((strcmp(module,"pilot_canvas.so") && strcmp(module,"pilot_precapture.so") &&
         strcmp(module,"pilot_usbssd.so") && strcmp(module,"pilot_fan.so") && strcmp(module,"pilot_checks.so") &&
         strcmp(module,"pilot_looks.so") && strcmp(module,"pilot_videomodel.so") &&
         strcmp(module,"pilot_playback.so"))) return value;
     static const struct { const char *en, *cn; } entries[] = {
-        {"OPD Scope","测光示波器"}, {"OPD Curve","测光曲线"}, {"OPD Source","OPD 数据源"},
+        {"OPD Anti-Aliasing","示波抗锯齿"}, {"OPD Scope","测光示波器"}, {"OPD Curve","测光曲线"}, {"OPD Source","OPD 数据源"},
         {"No OPD source","无 OPD 数据源"}, {"Waiting for OPD","等待 OPD 数据"}, {"OPD received","已收到 OPD 数据"},
         {"No still source / writer","未接入照片源或写入端"}, {"Blocked","未开放"},
         {"Blocked: Target unverified","未验证录制目标"}, {"Blocked: Host off","未开启主机模式"},
@@ -300,7 +300,7 @@ static PilotOptionText fx30_option_text(const char *module, const PilotUiOption 
         }
         static const char *const duration[]={"1 秒","2 秒","3 秒","5 秒","0.1 秒","0.2 秒","0.3 秒","0.5 秒","0.8 秒","5 张","10 张"};
         static const char *const meter[]={"关闭","亮度波形","RGB 分量波形","RGB 叠加波形","RGB 直方图"};
-        if (!strcmp(module,"pilot_monitor.so") && opt->label && opt->choice_count==5) {
+        if (!strcmp(module,"pilot_canvas.so") && opt->label && opt->choice_count==5) {
             if (!strcmp(opt->label,"OPD Scope")) text.choices=meter;
         }
         if (!strcmp(module,"pilot_precapture.so") && opt->label && !strcmp(opt->label,"Pre-Capture Duration") && (opt->choice_count==4 || opt->choice_count==11)) text.choices=duration;

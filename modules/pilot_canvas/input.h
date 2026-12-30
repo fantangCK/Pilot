@@ -16,9 +16,9 @@ static inline int gesture(Touch *s,int phase,int x,int y,uint64_t now) {
     s->down=0;
     return s->drag?INPUT_DROP:now-s->at>=500?INPUT_HOLD:INPUT_TAP;
 }
-typedef struct { uint64_t epoch; int dialog,editor,sigma,monitor,grid; } InputFocus;
-enum { STOCK, EDITOR, SIGMA, MONITOR, GRID };
+typedef struct { uint64_t epoch; int dialog,editor,sigma,scopes,grid; } InputFocus;
+enum { STOCK, EDITOR, SIGMA, SCOPES, GRID };
 static inline int input_owner(InputFocus f,uint64_t generation,int safety) {
     if(!generation || generation!=f.epoch || safety || f.dialog) return STOCK;
-    return f.editor?EDITOR:f.sigma?SIGMA:f.monitor?MONITOR:f.grid?GRID:STOCK;
+    return f.editor?EDITOR:f.sigma?SIGMA:f.scopes?SCOPES:f.grid?GRID:STOCK;
 }

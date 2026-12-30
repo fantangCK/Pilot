@@ -2,7 +2,7 @@
 #define _GNU_SOURCE
 #endif
 #include "pilot_ui.h"
-#include "monitor_layer.h"
+#include "scope_layer.h"
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
@@ -15,7 +15,7 @@ __asm__(".symver dladdr,dladdr@GLIBC_2.17");
 PILOT_DECLARE_MODULE_MODEL();
 #if defined(__aarch64__)
 #include "../../sdk/pilot_mod_util.h"
-PILOT_MODULE_META("pilot_canvas", "0.2.2", "internal=1")
+PILOT_MODULE_META("pilot_canvas", "0.3.0", "internal=1")
 #endif
 static const PilotLogApi *canvas_log;
 static void canvas_trace(const char *s)
@@ -24,20 +24,23 @@ static void canvas_trace(const char *s)
 }
 
 /* FX30 6.01 only. Keep one process-lifetime native Sprite per slot, not a pointer to
- * Monitor's frame. libObj Sprite::Sprite initializes through byte 219;
+ * Scope's frame. libObj Sprite::Sprite initializes through byte 219;
  * Widget::initSprite allocates 44 bytes per rect and reparents the element.
  * Never edit a Sony sprite, the native histogram or private object fields. */
-enum { FX_OPD_COLS=162, FX_OPD_CAP=8+3*FX_OPD_COLS };
+enum { FX_OPD_COLS=162, FX_OPD_CAP=8+3*FX_OPD_COLS,
+       /* Private slot 0: chrome plus two fills and up to three AA runs per column.
+        * Shared submissions are still limited to FX_OPD_CAP. */
+       FX_SCOPE_CAP=384+3*160*5 };
 #include "rects.h"
 struct fx_opd_frame {
-    struct fx_opd_rect rect[FX_OPD_CAP];
+    struct fx_opd_rect rect[FX_SCOPE_CAP];
     unsigned count;
     uint64_t seq;
 };
 typedef struct {
     struct fx_opd_frame next,current;
     uint64_t layer,receipt,last_pass_ms;
-    int requested,detached,renew,monitor,unbound,retain,restore;
+    int requested,detached,renew,scope_slot,unbound,retain,restore;
     uint64_t presented,drawn_seq;
     uint16_t *pixels,width,height;
     _Alignas(16) unsigned char sprite[512];
@@ -88,7 +91,7 @@ CANVAS_PUBLIC PilotStatus pilot_canvas_get_geometry_v1(int *x,int *y,int *w,int 
 CANVAS_PUBLIC int pilot_fx30_scope_layout_v1(uint64_t handle,int x,int y,int scale) {
     if(!handle || scale<50 || scale>200 || x<0 || y<0 || x>640-170*scale/100 || y>480-94*scale/100) return 0;
     pthread_mutex_lock(&fx_opd_lock);
-    int ok=slots[0].monitor && slots[0].layer==handle && !slots[0].detached && !slots[0].renew;
+    int ok=slots[0].scope_slot && slots[0].layer==handle && !slots[0].detached && !slots[0].renew;
     if(ok) { scope_x=x; scope_y=y; scope_scale=scale; }
     pthread_mutex_unlock(&fx_opd_lock);
     return ok;
@@ -152,12 +155,12 @@ static int presenter_ready(void)
     return canvas_host && fx_opd_resolve() &&
         canvas_host(pilot_canvas_is_active_v1,canvas_consume,fx_opd_api.update);
 }
-static uint64_t reserve_slot(CanvasSlot *s,int monitor)
+static uint64_t reserve_slot(CanvasSlot *s,int scope_slot)
 {
     if(s->layer || !presenter_ready()) return 0;
-    /* Neither zero nor the monitor renewal sentinel is a valid lease. */
+    /* Neither zero nor the scope_slot renewal sentinel is a valid lease. */
     if(++generation==FX_CANVAS_RENEW || !generation) generation=1;
-    s->monitor=monitor;
+    s->scope_slot=scope_slot;
     s->presented=s->drawn_seq=s->receipt=s->last_pass_ms=0;
     s->detached=s->renew=s->retain=s->restore=0;
     return s->layer=generation;
@@ -175,22 +178,26 @@ static uint64_t canvas_create(void)
 
 /* Producer lock protects layer ownership, the queued frame and feedback.
  * Never retain client pixels or make a synchronous draw call here. */
-static int canvas_submit(uint64_t h,const uint16_t *pixels)
+#include "scope_fx30.inc"
+static int canvas_submit(uint64_t h,const uint16_t *pixels,const PilotMeterScope *sample,int mode,int curve,int aa)
 {
     pthread_mutex_lock(&fx_opd_lock);
-    if(!slots[0].monitor || !h || h!=slots[0].layer || (pixels && (slots[0].detached || slots[0].renew))) {
+    if(!slots[0].scope_slot || !h || h!=slots[0].layer || ((pixels || sample) && (slots[0].detached || slots[0].renew))) {
         pthread_mutex_unlock(&fx_opd_lock);
         return 0;
     }
-    if(pixels) {
+    if(pixels || sample) {
         struct fx_opd_frame *f=&slots[0].next;
-        fx_opd_convert(pixels,f);
+        if(sample) scope_card(f,sample,mode,curve,aa);
+        else fx_opd_convert(pixels,f);
         for(unsigned i=0;i<f->count;i++) {
             struct fx_opd_rect *r=f->rect+i;
+            int right=scope_x+(r->x-22+r->w)*scope_scale/100;
+            int bottom=scope_y+(r->y-284+r->h)*scope_scale/100;
             r->x=scope_x+(r->x-22)*scope_scale/100;
             r->y=scope_y+(r->y-284)*scope_scale/100;
-            r->w=limit(r->w*scope_scale/100,1,640-r->x);
-            r->h=limit(r->h*scope_scale/100,1,480-r->y);
+            r->w=limit(right-r->x,1,640-r->x);
+            r->h=limit(bottom-r->y,1,480-r->y);
         }
     }
     else {
@@ -208,19 +215,25 @@ static int canvas_submit(uint64_t h,const uint16_t *pixels)
 static int canvas_blit(uint64_t h,const uint16_t *pixels,unsigned width,unsigned height)
 {
     if(!pixels || width!=336 || height!=180 || (uintptr_t)pixels%_Alignof(uint16_t)) return 0;
-    return canvas_submit(h,pixels);
+    return canvas_submit(h,pixels,NULL,0,0,0);
 }
-static int canvas_destroy(uint64_t h) { return canvas_submit(h,NULL); }
+int fx_scope_draw(uint64_t h,const PilotMeterScope *sample,int mode,int curve,int aa)
+{
+    if(!sample || (sample->cols!=44 && sample->cols!=48) || mode<OPD_LUMA || mode>OPD_HIST ||
+       (curve!=METER_709 && curve!=METER_SLOG3)) return 0;
+    return canvas_submit(h,NULL,sample,mode,curve,aa);
+}
+static int canvas_destroy(uint64_t h) { return canvas_submit(h,NULL,NULL,0,0,0); }
 static uint64_t canvas_tick(uint64_t h)
 {
     pthread_mutex_lock(&fx_opd_lock);
-    uint64_t t=(!slots[0].monitor || !h || h!=slots[0].layer || slots[0].detached) ? 0 : slots[0].renew ? FX_CANVAS_RENEW : slots[0].receipt;
+    uint64_t t=(!slots[0].scope_slot || !h || h!=slots[0].layer || slots[0].detached) ? 0 : slots[0].renew ? FX_CANVAS_RENEW : slots[0].receipt;
     pthread_mutex_unlock(&fx_opd_lock);
     return t;
 }
-CANVAS_PUBLIC const FxCanvasMonitor *pilot_fx30_canvas_monitor_v1(void)
+const FxScopeLayer *fx_scope_layer(void)
 {
-    static const FxCanvasMonitor api={FX_CANVAS_ABI,canvas_create,canvas_blit,canvas_destroy,canvas_tick};
+    static const FxScopeLayer api={FX_CANVAS_ABI,canvas_create,canvas_blit,canvas_destroy,canvas_tick};
     return canvas_host ? &api : NULL;
 }
 CANVAS_PUBLIC int pilot_canvas_is_active_v1(void)
@@ -265,8 +278,8 @@ static void slot_apply(CanvasSlot *s,void *widget)
         }
         replay=1;
         s->restore=0;
-    } else if(s->layer && (gap || (lost && (s->monitor || s->presented==s->layer)))) {
-        if(s->monitor) s->detached=1;
+    } else if(s->layer && (gap || (lost && (s->scope_slot || s->presented==s->layer)))) {
+        if(s->scope_slot) s->detached=1;
         else {
             /* Retire the lease, not the process-lifetime Sprite. A new
              * producer must wait for the next validated LCD presenter. */
@@ -285,13 +298,17 @@ static void slot_apply(CanvasSlot *s,void *widget)
         ++s->next.seq;
     }
     int changed=replay || s->current.seq!=s->next.seq;
-    if(changed) s->current=s->next;
-    if(!s->layer || (!s->monitor && !s->current.count)) __atomic_store_n(&s->requested,0,__ATOMIC_RELEASE);
+    if(changed) {
+        s->current.seq=s->next.seq;
+        s->current.count=s->next.count;
+        memcpy(s->current.rect,s->next.rect,s->next.count*sizeof *s->next.rect);
+    }
+    if(!s->layer || (!s->scope_slot && !s->current.count)) __atomic_store_n(&s->requested,0,__ATOMIC_RELEASE);
     pthread_mutex_unlock(&fx_opd_lock);
     const struct fx_opd_frame *f=&s->current;
     if(rebind && (f->count || recovering)) {
         if(!s->host) fx_opd_api.ctor(sprite);
-        fx_opd_api.init(widget,sprite,FX_OPD_CAP);
+        fx_opd_api.init(widget,sprite,s==slots?FX_SCOPE_CAP:FX_OPD_CAP);
         s->host=(uintptr_t)widget;
         if(fx_opd_parent(sprite)!=s->host+0x100) {
             canvas_trace("FX30_CANVAS_ERR stage=parent");
@@ -335,7 +352,7 @@ static void slot_apply(CanvasSlot *s,void *widget)
         s->presented=s->layer;
         s->drawn_seq=f->seq;
     }
-    if(s->monitor && s->layer && f->seq==s->next.seq) {
+    if(s->scope_slot && s->layer && f->seq==s->next.seq) {
         static uint64_t serial;
         if(++serial==FX_CANVAS_RENEW) serial=1;
         s->receipt=serial;
@@ -370,9 +387,11 @@ CANVAS_PUBLIC PilotStatus pilot_module_init(const PilotApi *api)
     canvas_host=dlsym(RTLD_DEFAULT,"pilot_fx30_canvas_host_v1");
     if(!canvas_host) return PILOT_STATUS_DISABLED;
     canvas_log=api->log;
+    extern PilotStatus fx_scope_init(const PilotApi *);
+    if(fx_scope_init(api)!=PILOT_STATUS_OK) canvas_trace("FX30 scope init failed");
 #ifdef PILOT_LCDCAL_EMBED
     extern PilotStatus fx_lcdcal_init(const PilotApi *);
-    /* A failed preview registration must not disable Monitor or Grid. */
+    /* A failed preview registration must not disable Scope or Grid. */
     if(fx_lcdcal_init(api)!=PILOT_STATUS_OK) canvas_trace("FX30_LCDCAL registration failed");
 #endif
     return PILOT_STATUS_OK;

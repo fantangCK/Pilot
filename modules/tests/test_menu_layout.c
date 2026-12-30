@@ -22,25 +22,30 @@ int main(void) {
     PilotApi api={.struct_size=sizeof api,.abi_version=PILOT_ABI_VERSION,.file=&fs};
     FxLayout out,defaults={0};
     assert(!pilot_module_init(&api) && actions);
-    assert(!pilot_fx30_menu_layout_v1(&out,0));
-    assert(pilot_fx30_menu_layout_v1(&out,sizeof out) && !memcmp(&out,&defaults,sizeof out));
+#ifdef PILOT_MODEL_FX30
+    assert(pilot_fx30_menu_layout_v1(&out,sizeof out));
+#endif
+    assert(!pilot_menu_layout_v1(&out,0));
+    assert(pilot_menu_layout_v1(&out,sizeof out) && !memcmp(&out,&defaults,sizeof out));
+    assert(pilot_menu_layout_v1(&out,sizeof out) && !memcmp(&out,&defaults,sizeof out));
     json="{\n \"version\":1,\"groups\":[\"monitoring\",\"photo\"],\"modules\":[\"fan\"],\"monitoring\":[\"grid\",\"checks\"],\"compact\":true}";
     actions[0].on_change(actions,NULL);
-    assert(pilot_fx30_menu_layout_v1(&out,sizeof out) && out.compact && out.groups[2]==1 && out.groups[3]==2);
+    assert(pilot_menu_layout_v1(&out,sizeof out) && out.compact && out.groups[2]==1 && out.groups[3]==2);
     assert(out.modules[fx_module_id("pilot_fan.so")]==1 && out.rows[2][fx_module_id("pilot_checks.so")]==2);
     json="{\"version\":2,\"settings_items\":[\"manage\",\"reload\"],\"grid_items\":[\"guides\"],\"style_items\":[\"dashed\"],\"video_items\":[\"reset\",\"mode\"]}";
     actions[0].on_change(actions,NULL);
-    assert(pilot_fx30_menu_layout_v1(&out,sizeof out) && out.items[8][3]==1 && out.items[8][6]==2);
+    assert(pilot_menu_layout_v1(&out,sizeof out) && out.items[8][3]==1 && out.items[8][6]==2);
     assert(out.items[FX_GRID_MAIN][1]==1 && out.items[FX_GRID_STYLE][2]==1 && out.items[0][3]==1 && out.items[0][0]==2);
-    assert(pilot_fx30_menu_layout_v1(&out,offsetof(FxLayout,items)));
+    assert(pilot_menu_layout_v1(&out,offsetof(FxLayout,items)));
     json="{\"version\":2,\"lcdcal_visible\":false,\"playback_items\":[\"lcdcal\",\"aspect\"]}";
     actions[0].on_change(actions,NULL);
-    assert(pilot_fx30_menu_layout_v1(&out,sizeof out) && out.items[4][3]==FX_LAYOUT_HIDDEN && out.items[4][0]==2);
+    assert(pilot_menu_layout_v1(&out,sizeof out) && out.items[4][3]==FX_LAYOUT_HIDDEN && out.items[4][0]==2);
     json="{\"version\":2,\"playback_items\":[\"status\",\"lcdcal\"],\"lcdcal_visible\":true}";
     actions[0].on_change(actions,NULL);
-    assert(pilot_fx30_menu_layout_v1(&out,sizeof out) && out.items[4][3]==2);
+    assert(pilot_menu_layout_v1(&out,sizeof out) && out.items[4][3]==2);
     FxLayout saved=out;
-    const char *bad[]={"{\"version\":1,\"lcdcal_visible\":false}","{\"version\":2,\"lcdcal_visible\":1}",
+    assert(fx_module_id("pilot_grid.so")==11 && fx_module_id("")==FX_LAYOUT_MODULES);
+    const char *bad[]={"{\"version\":2,\"modules\":[\"monitor\"]}","{\"version\":1,\"lcdcal_visible\":false}","{\"version\":2,\"lcdcal_visible\":1}",
         "{\"version\":2,\"lcdcal_visible\":true,\"lcdcal_visible\":false}","{}","{\"version\":3}","{\"version\":1,\"video_items\":[\"mode\"]}",
         "{\"version\":2,\"settings_items\":[\"reload\",\"reload\"]}","{\"version\":2,\"grid_items\":[\"shell\"]}",
         "{\"version\":2,\"style_items\":[\"typo\"]}","{\"version\":1,\"compact\":1}","{\"version\":1,\"version\":1}",
@@ -50,12 +55,12 @@ int main(void) {
         "{\"version\":1,\"groups\":[", "{\"version\":1} extra", "{\"version\":1,}",NULL};
     for(size_t i=0;i<sizeof bad/sizeof *bad;i++) {
         json=bad[i]; actions[0].on_change(actions,NULL);
-        assert(pilot_fx30_menu_layout_v1(&out,sizeof out) && !memcmp(&out,&saved,sizeof out));
+        assert(pilot_menu_layout_v1(&out,sizeof out) && !memcmp(&out,&saved,sizeof out));
     }
     char huge[4096]; memset(huge,' ',sizeof huge); memcpy(huge,"{\"version\":1}",13); huge[4095]=0;
     json=huge; actions[0].on_change(actions,NULL);
-    assert(pilot_fx30_menu_layout_v1(&out,sizeof out) && !memcmp(&out,&saved,sizeof out));
+    assert(pilot_menu_layout_v1(&out,sizeof out) && !memcmp(&out,&saved,sizeof out));
     actions[1].on_change(actions+1,NULL);
-    assert(pilot_fx30_menu_layout_v1(&out,sizeof out) && !memcmp(&out,&defaults,sizeof out));
+    assert(pilot_menu_layout_v1(&out,sizeof out) && !memcmp(&out,&defaults,sizeof out));
     puts("OK: layout JSON schema, file limits, last-good and session reset");
 }

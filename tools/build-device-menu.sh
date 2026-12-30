@@ -42,7 +42,6 @@ s=s.replace(anchor,'''    static const struct { const char *name, *en, *zh; } la
         {"pilot_lcdcal.so","LCDCal Preview","LCD 校色预览"},
         {"pilot_grid.so","Composition","构图辅助"},
         {"pilot_sigma_ui.so","SigmaUI","快捷菜单"},
-        {"pilot_monitor.so","Monitoring Tools","监看工具"},
         {"pilot_precapture.so","Pre-Capture","预拍摄"},
     };
     if (!strcmp(g_mod_names[i],"pilot_sdb.so"))

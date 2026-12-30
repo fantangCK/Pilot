@@ -52,6 +52,9 @@ esac
 if [[ ${PILOT_USBSSD_LAB:-0} == 0 && -e $out/modules/pilot_usbssd ]]; then
     echo 'Stale modules/pilot_usbssd; use a clean PILOT_SD_OUT' >&2; exit 1
 fi
+if [[ -e $out/pilot_monitor.so || -e $out/modules/pilot_monitor ]]; then
+    echo 'Retired scope module found; use a clean PILOT_SD_OUT' >&2; exit 1
+fi
 # Resolve dependencies once. The same ordered list drives the build, configs
 # and documentation; V3 keeps About in Settings, outside the 16 module rows.
 optional=()
@@ -62,11 +65,11 @@ case ${PILOT_LCDCAL_EMBED:-0} in
        canvas=1 ;;
     *) echo 'PILOT_LCDCAL_EMBED must be 0 or 1' >&2; exit 2 ;;
 esac
-for feature in canvas monitor grid lcdcal sigma_ui precapture usbssd menu_layout rawvideo; do
+for feature in canvas grid lcdcal sigma_ui precapture usbssd menu_layout rawvideo; do
     flag=PILOT_${feature^^}_LAB
     case ${!flag:-0} in
         0) ;;
-        1) case $feature in monitor|grid|lcdcal|sigma_ui) canvas=1 ;; esac
+        1) case $feature in grid|lcdcal|sigma_ui) canvas=1 ;; esac
            if [[ $feature != canvas ]]; then optional+=("$feature"); fi ;;
         *) echo "$flag must be 0 or 1" >&2; exit 2 ;;
     esac
@@ -77,7 +80,7 @@ done
 if [[ $canvas == 1 ]]; then
     optional=(canvas "${optional[@]}")
 elif [[ -e $out/pilot_canvas.so ]]; then
-    echo 'Stale Monitor/Canvas; use a clean PILOT_SD_OUT' >&2; exit 1
+    echo 'Stale Canvas; use a clean PILOT_SD_OUT' >&2; exit 1
 fi
 for feature in "${optional[@]}"; do
     dir=$feature
@@ -132,16 +135,10 @@ if [[ ${PILOT_USBSSD_LAB:-0} == 1 ]]; then
         done
     done
 fi
-if [[ ${PILOT_MONITOR_LAB:-0} == 1 ]]; then
-    readelf -W --dyn-syms pilot_canvas.so | grep 'GLOBAL .* pilot_fx30_canvas_monitor_v1$' >/dev/null
-    grep -aq 'pilot_fx30_canvas_monitor_v1' pilot_monitor.so
-    if grep -aEq 'pilot_fx30_opd_(panel|tick)_v1' pilot_{canvas,monitor,menu_ui}.so; then
-        echo 'Mixed legacy OPD and Canvas binaries' >&2; exit 1
-    fi
-fi
 if [[ $canvas == 1 ]]; then
     symbols=$(readelf -W --dyn-syms pilot_canvas.so)
-    for entry in shared_canvas_v1 shared_canvas_ext_v1 canvas_run_on_ui_v1 canvas_attach_v2 \
+    grep -aq pilot_fx30_scope_options_v1 pilot_menu_ui.so
+    for entry in fx30_scope_options_v1 shared_canvas_v1 shared_canvas_ext_v1 canvas_run_on_ui_v1 canvas_attach_v2 \
                  canvas_text_set_v1 canvas_commit_v1 canvas_overlay_set_rgba4444_v1; do
         grep -q "GLOBAL .* pilot_$entry\$" <<<"$symbols"
     done
@@ -162,8 +159,7 @@ if [[ ${PILOT_SIGMA_UI_LAB:-0} == 1 ]]; then
 fi
 for feature in "${optional[@]}"; do
     case $feature in
-        canvas) config='{"title_en":"LCD Canvas","title_zh":"取景画布","description_en":"Shared LCD layers.","description_zh":"监看与构图共用的取景画布。"}' ;;
-        monitor) config='{"title_en":"Monitoring Tools","title_zh":"监看工具","description_en":"OPD scopes; requires FX30 Canvas and MenuUI.","description_zh":"测光示波；需要配套 FX30 画布和菜单。"}' ;;
+        canvas) config='{"title_en":"LCD Canvas","title_zh":"取景画布","description_en":"OPD scopes and shared LCD layers.","description_zh":"测光示波器与构图共用的取景画布。"}' ;;
         rawvideo) config='{"title_en":"RAW Video (LAB)","title_zh":"RAW 视频（实验）","description_en":"12-bit DNG writer only; no camera RAW input.","description_zh":"仅支持 12 位 DNG 序列写入，尚无机身 RAW 源。"}' ;;
         precapture) config='{"title_en":"Pre-Capture","title_zh":"预拍摄","description_en":"Photo pre-capture only; video preroll is planned separately.","description_zh":"当前仅照片预拍；视频预录列入后续计划。"}' ;;
         usbssd) config='{"title_en":"USB SSD","title_zh":"USB SSD","description_en":"Record, slot and eject. Recording stays OFF without a USB host and media proxy.","description_zh":"外录开关、槽位和弹出。缺少 USB 主机或媒体代理时外录保持关闭。"}' ;;
@@ -222,7 +218,7 @@ RAMFX-derived camera features:
 Other Pilot features:
   pilot_fan.so       Still Fan On/Off (experimental)
   pilot_checks.so    read-only LCD and SDB checks
-  Optional pilot_canvas.so + pilot_monitor.so: OPD only; requires FX30 Canvas and MenuUI
+  Optional pilot_canvas.so: includes OPD scopes with matching FX30 MenuUI
   Optional pilot_lcdcal.so: Canvas reference chart and config.txt draft. No panel writes.
   Optional pilot_grid.so + pilot_sigma_ui.so: LAB only; no unverified input or image viewport
   Optional pilot_precapture.so: photo and GOP rings; requires capture providers

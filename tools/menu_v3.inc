@@ -20,11 +20,12 @@ static const FxGroup fx_groups[FX_GROUPS]={
         FX_OPT("Check Look State","检查外观状态",looks,"Check Look State"),
         FX_OPT("Restore Original","恢复原厂",looks,"Restore Original Look")}},
     {"Monitoring","监看工具",{
-        FX_OPT("OPD Scope","测光示波器",monitor,"OPD Scope"),
-        FX_OPT("OPD Curve","测光曲线",monitor,"OPD Curve"),
-        FX_OPT("OPD Source","OPD 数据源",monitor,"OPD Source"),
+        FX_OPT("OPD Scope","测光示波器",canvas,"OPD Scope"),
+        FX_OPT("OPD Curve","测光曲线",canvas,"OPD Curve"),
+        FX_OPT("OPD Source","OPD 数据源",canvas,"OPD Source"),
         FX_OPT("Temperature Display","温度显示",checks,"Temperature Display"),
-        FX_OPT("Composition","构图辅助",grid,NULL)}},
+        FX_OPT("Composition","构图辅助",grid,NULL),
+        FX_OPT("Scope Anti-Aliasing","示波抗锯齿",canvas,"OPD Anti-Aliasing")}},
     {"Photography","照片功能",{
         FX_OPT("Pre-Capture","预拍摄",precapture,"Pre-Capture"), FX_OPT("Pre-Capture Duration","预拍摄时长",precapture,"Pre-Capture Duration"),
         FX_OPT("Pre-Capture Status","预拍摄状态",precapture,"Pre-Capture Status"),
@@ -125,8 +126,15 @@ static PilotUiOption *fx_find(const FxRow *row,size_t owner)
         return NULL;
     }
     PilotModOptReg *reg=find_module_opt_reg(row->module);
-    if(reg && reg->options) for(size_t k=0;k<reg->count;k++) {
-        PilotUiOption *opt=&reg->options[k];
+    PilotUiOption *opts=reg?reg->options:NULL;
+    size_t count=reg?reg->count:0;
+    if(!strcmp(row->module,"pilot_canvas.so") && !strncmp(row->key,"OPD ",4)) {
+        PilotUiOption *(*get)(size_t *)=dlsym(RTLD_DEFAULT,"pilot_fx30_scope_options_v1");
+        opts=get?get(&count):NULL;
+        if(count!=3 && count!=4) return NULL;
+    }
+    if(opts) for(size_t k=0;k<count;k++) {
+        PilotUiOption *opt=&opts[k];
         if(!opt->label || opt->kind==PILOT_UI_OPT_SUBMENU) continue;
         /* SDB's legacy registration fallback stores the startup language. */
         const char *key=opt->label;
@@ -384,7 +392,8 @@ static size_t fx30_sort_root(size_t count)
     size_t owner=fx_owner("pilot_menu_layout.so");
     fx_layout=(FxLayout){0};
     if(owner<g_mod_count && g_mod_enabled[owner] && find_module_opt_reg("pilot_menu_layout.so")) {
-        FxLayoutRead read_layout=(FxLayoutRead)dlsym(RTLD_DEFAULT,"pilot_fx30_menu_layout_v1");
+        FxLayoutRead read_layout=(FxLayoutRead)dlsym(RTLD_DEFAULT,"pilot_menu_layout_v1");
+        if(!read_layout) read_layout=(FxLayoutRead)dlsym(RTLD_DEFAULT,"pilot_fx30_menu_layout_v1");
         if(read_layout && !read_layout(&fx_layout,sizeof fx_layout))
             (void)read_layout(&fx_layout,offsetof(FxLayout,items));
     }
