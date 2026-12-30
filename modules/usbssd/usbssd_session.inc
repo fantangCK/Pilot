@@ -7,6 +7,11 @@
  * in the proven reverse order.
  *
  * Include order: requires usbssd_hostup.inc statics (same TU).
+ *
+ * Hardware fact (user-confirmed on bench): the SSD/enclosure does NOT lose
+ * VBUS when the host session ends — teardown still runs the full reverse
+ * sequence for safety, but a missing VBUS droop must not be treated as a
+ * fault.
  */
 #ifndef USBSSD_SESSION_INC
 #define USBSSD_SESSION_INC
