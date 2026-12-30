@@ -129,3 +129,13 @@ default 层是带状态校验/通知/互斥的包装器，真正的命令执行�
 移植含义：A7M4 在 vtable 槽（FX30=+0x768）拦截 pg_ctl 做 drain/fsync 包裹即可，
 不必替换驱动私有实现；但 9 号命令的语义、cmd 9 是否也是 PGExit 变体（A7M4 文档列 5/7/9），
 以及 22ae8/22c2c/+0x770 目标的细节仍未核，实现前必须逐命令读完。
+
+## 7. 伪装槽位选型取证增量（2026-12-29 追加）
+
+MediaCommon 内嵌设备名：`/nondev/rm1`、`/nondev/rm2`、`/nondev/rm3`（字符串 4f698/4f6a4/4f6b0）
+及 `/dev/sda..sdd`（4e097 起）。结合 media-mount-evidence.md §8（冷启动 SLOT_1→rm3、SLOT_2→rm2），
+**FX30 至少有三个 RM 后端实体，rm1 的身份未定**（候选：内部存储/第三个逻辑槽，需查设备表项）。
+槽位选型关键输入：mcmn_drv_rm_getrmindex（38fc4）的索引↔槽位映射、rm 设备表项的 32 字节 stride 记录、
+以及 A7M4 式设计（hook rm_open/rm_mount 把选定槽后端重定向到 USB SSD，不改媒体属性）在 FX30
+是否可行——该设计不动 media_index 分类，天然绕开 §9.2 的 index=3 丢弃门，是当前首选方向的
+核心理由。下一轮起点：解析 rm 设备表项 + getrmindex 逻辑，确定双槽各自的 rm 索引与现状占用。
