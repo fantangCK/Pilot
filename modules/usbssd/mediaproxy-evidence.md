@@ -100,3 +100,32 @@ scsi_open（3e4f8）安装侧出现的偏移：0x6c4/0x6d8/0x6e0/0x718/0x770/0x8
 `qemu/output/dbg15/lib/libInfraMediaCommon.so`（SHA 见文首）；`readelf -Ws` 导出名表；
 `aarch64-linux-gnu-objdump -d` 核对 1e690（readv）、23980（default_writev）、3ba2c（rm_open）。
 仅离线静态分析，未连机。
+
+## 6. pg_ctl 语义对照（2026-12-29 追加，静态反汇编）
+
+`mcmn_drv_default_pg_ctl`（FX30 23dcc，2240 字节）结构：
+
+- 入口检查 devctrl **+312** 状态字与 **+0x770** 驱动实现指针非空（+0x770 即 scsi_open 安装位之一）；
+- cmd==8 或 cmd==0xa 时经 **+0x6e8**（updatestatus 槽）先行通知；
+- **`pthread_mutex_lock(devctrl+0x188)`——mutex 偏移与 A7M4 完全一致**；
+- cmd>0xa 拒绝；VA 4cc3c 的 11 项有符号半字跳表（基址 23eb0，偏移×4）分派 **cmd 0..10，命令号范围与 A7M4 相同**。
+
+跳表解码（cmd → 处理器 VA）：
+
+| cmd | VA | 已证行为 |
+|---|---|---|
+| 0 | 23eb8 | 写 pgMode（+1660） |
+| 1/2/3 | 24058/240fc/242b0 | 各有间接调用，未细读 |
+| 4 | 24518 | 调 22ae8(devctrl, **4**)——按 A7M4 语义为 PGEnter，转发驱动实现 |
+| 5 | 24324 | 调 22c2c(devctrl, **5**)——PGExit 变体 |
+| 6 | 24338 | 读写 pgMode，多次写回 |
+| 7 | 24554 | 读 pgMode、查 +312∈{3,4} 门控，经 **+0x770** 以 w1=7 调驱动实现 |
+| 8 | 245c0 | 有间接调用，未细读 |
+| 9 | 24610 | 有间接调用，未细读 |
+| 10 | 24650 | 未细读 |
+
+**结论：FX30 的 pg_ctl 命令号体系与 A7M4 文档语义相容（4=PGEnter、5/7=PGExit 变体），
+default 层是带状态校验/通知/互斥的包装器，真正的命令执行转发给 +0x770 的驱动私有实现。**
+移植含义：A7M4 在 vtable 槽（FX30=+0x768）拦截 pg_ctl 做 drain/fsync 包裹即可，
+不必替换驱动私有实现；但 9 号命令的语义、cmd 9 是否也是 PGExit 变体（A7M4 文档列 5/7/9），
+以及 22ae8/22c2c/+0x770 目标的细节仍未核，实现前必须逐命令读完。
