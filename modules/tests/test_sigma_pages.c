@@ -52,7 +52,9 @@ int main(void) {
     assert(finger(SIGMA_UI_ACT_TOUCH_UP,130,3) && owner==-1);
     assert(event(SIGMA_UI_ACT_DIAL_NAV,7) && pilot_fx30_sigma_render_v1(1,fb,640*480) && offset==3);
     assert(!event(99,0) && event(SIGMA_UI_ACT_OK,0) && owner==10);
-    assert(event(SIGMA_UI_ACT_BACK,0) && focus==10);
+    assert(event(SIGMA_UI_ACT_BACK,0) && focus==10 && offset==3);
+    assert(finger(SIGMA_UI_ACT_TOUCH_DOWN,97,10));
+    assert(!finger(SIGMA_UI_ACT_TOUCH_UP,101,11) && owner==-1); /* row gutter */
     assert(event(SIGMA_UI_ACT_DIAL_NAV,2) && event(SIGMA_UI_ACT_OK,0) && page);
     assert(pilot_fx30_sigma_render_v1(1,fb,640*480) && draws==2);
     assert(event(SIGMA_UI_ACT_MENU,0) && !paused && releases==1 && !sigma_ui_is_open());

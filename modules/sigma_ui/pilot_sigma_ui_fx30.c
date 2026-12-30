@@ -1,10 +1,13 @@
 /* SPDX-License-Identifier: GPL-3.0-only
- * FX30 implementation of Himpq/Pilot cb931dc extension contracts.
+ * FX30 implementation of Himpq/Pilot a8a3a76 extension contracts.
  * See ../nonvideo/NOTICE.md. No camera input hooks. Live pages use one UI
  * thread; playback callbacks are additionally serialized by the registry. */
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#endif
 #include "pilot_ui.h"
-#include "pilot_sigma_ui.h"
-#include "pilot_sigma_playback.h"
+#include "../../sdk/pilot_sigma_ui.h"
+#include "../../sdk/pilot_sigma_playback.h"
 #include "snapshot.h"
 #include "../pilot_canvas/input.h"
 #include "../pilot_canvas/shared.h"
@@ -14,11 +17,15 @@
 #include <pthread.h>
 #define PUBLIC __attribute__((visibility("default")))
 PILOT_DECLARE_MODULE_MODEL();
+#if defined(__aarch64__)
+#include "../../sdk/pilot_mod_util.h"
+PILOT_MODULE_META("sigma_ui", "0.1.2", "playback=1")
+#endif
 static FxMenuSnapshot snapshot;
 static const PilotSharedCanvas *canvas;
 static void (*grid_view)(Rect,uint64_t,int);
 static SigmaUiPageV2 pages[16],*page;
-static int page_count,focus,saved,owner=-1,offset,dirty,zh;
+static int page_count,focus,saved,saved_offset,owner=-1,offset,dirty,zh;
 static uint64_t epoch,layer;
 static Rect view;
 static Touch touch;
@@ -91,7 +98,7 @@ PUBLIC void sigma_ui_request_redraw_v1(const char *id) {
 }
 static void back(void) {
     SigmaUiPageV2 *old=page;
-    page=NULL; owner=-1; focus=saved; offset=0; dirty=1; touch.down=0;
+    page=NULL; owner=-1; focus=saved; offset=saved_offset; dirty=1; touch.down=0;
     if(old && old->on_leave) old->on_leave(old->user);
 }
 PUBLIC void sigma_ui_close_v1(void) {
@@ -113,7 +120,7 @@ PUBLIC int pilot_fx30_sigma_open_v1(Rect v,uint64_t gen,uint32_t uid,int chinese
     if(grid_view) grid_view(v,gen,1);
     layer=0;
     if(canvas->create(&layer) || !layer) { layer=0; if(grid_view) grid_view(v,gen,0); return 0; }
-    view=v; last=epoch=gen; ops=*draw; zh=!!chinese; dirty=1; focus=saved=offset=0; touch.down=0;
+    view=v; last=epoch=gen; ops=*draw; zh=!!chinese; dirty=1; focus=saved=saved_offset=offset=0; touch.down=0;
     pthread_mutex_lock(&registry); photo=uid; pthread_mutex_unlock(&registry);
     return 1;
 }
@@ -135,7 +142,7 @@ static int bounds(int i,SigmaUiRect *b) {
 }
 static int activate(int i) {
     if(photo) {
-        if(!active) { if(i<0 || i>=tool_count) return 0; saved=i; select_tool(tools[i]); focus=offset=0; }
+        if(!active) { if(i<0 || i>=tool_count) return 0; saved=i; saved_offset=offset; select_tool(tools[i]); focus=offset=0; }
         else if(pb_valid && (pb.kind==SIGMA_PB_LIST || pb.kind==SIGMA_PB_RETRY)) active->activate(pb.kind==SIGMA_PB_RETRY?-1:i);
         else return 0;
     } else if(page) {
@@ -144,7 +151,7 @@ static int activate(int i) {
     } else if(owner<0 && i>=0) {
         int n=modules();
         if(i>=n+page_count) return 0;
-        saved=i; focus=offset=0;
+        saved=i; saved_offset=offset; focus=offset=0;
         if(i<n) owner=i;
         else {
             page=&pages[i-n];
@@ -160,7 +167,7 @@ static int navigate(const SigmaUiEvent *e) {
     if(a==SIGMA_UI_ACT_MENU) return -1;
     if(a==SIGMA_UI_ACT_BACK || a==SIGMA_UI_ACT_LEFT) {
         if(page && page->controls && page->controls->back && page->controls->back(page->user)) return 1;
-        if(active) { leave_tool(); focus=saved; offset=0; return 1; }
+        if(active) { leave_tool(); focus=saved; offset=saved_offset; return 1; }
         if(!page && owner<0) return -1;
         back(); return 1;
     }
@@ -175,7 +182,8 @@ static int navigate(const SigmaUiEvent *e) {
     if(a>=SIGMA_UI_ACT_TOUCH_DOWN && a<=SIGMA_UI_ACT_TOUCH_UP) {
         int result=gesture(&touch,a-SIGMA_UI_ACT_TOUCH_DOWN,e->x,e->y,e->ts_ms);
         if(!page && a==SIGMA_UI_ACT_TOUCH_DOWN && result==INPUT_CAPTURE) {
-            if(e->x<16 || e->x>=624 || e->y<48 || e->y>=48+VISIBLE_ROWS*ROW_HEIGHT) {
+            if(e->x<16 || e->x>=624 || e->y<48 || e->y>=48+VISIBLE_ROWS*ROW_HEIGHT ||
+               (e->y-48)%ROW_HEIGHT>=ROW_HEIGHT-2 || offset+(e->y-48)/ROW_HEIGHT>=n) {
                 touch.down=0; return 0;
             }
             drag_start=offset;
@@ -187,6 +195,7 @@ static int navigate(const SigmaUiEvent *e) {
             focus=limit(drag_start+(touch.y-48)/ROW_HEIGHT,offset,limit(offset+VISIBLE_ROWS-1,0,n-1));
         }
         if(result!=INPUT_TAP) return result!=INPUT_PASS;
+        if(!page && (e->y<48 || (e->y-48)/ROW_HEIGHT!=(touch.y-48)/ROW_HEIGHT)) return 0;
         for(int i=0;i<n;i++) if(bounds(i,&b) && b.w>0 && b.h>0 && e->x>=b.x && e->y>=b.y &&
             e->x<(int64_t)b.x+b.w && e->y<(int64_t)b.y+b.h && (page || (i>=offset && i<offset+VISIBLE_ROWS))) {
             focus=i; return activate(i);
@@ -204,7 +213,9 @@ PUBLIC int pilot_fx30_sigma_event_v1(InputFocus f,const SigmaUiEvent *e) {
         if(f.epoch==epoch) touch.down=0;
         return 0;
     }
-    if(!e || e->struct_size<sizeof *e || !e->action || e->action>SIGMA_UI_ACT_TOUCH_UP) return 0;
+    if(!e || e->struct_size<sizeof *e || !e->action || e->action>SIGMA_UI_ACT_TOUCH_UP) {
+        touch.down=0; return 0;
+    }
     if(e->action<SIGMA_UI_ACT_TOUCH_DOWN) touch.down=0;
     int playback=!!photo;
     if(playback) pthread_mutex_lock(&registry);
