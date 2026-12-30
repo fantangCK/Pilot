@@ -105,6 +105,10 @@ def main() -> int:
         print(f"cannot read {path}: {exc}", file=sys.stderr)
         return 1
 
+    return verify(data, path)
+
+
+def verify(data: bytes, path: Path) -> int:
     errors: list[str] = []
     actual_sha = hashlib.sha256(data).hexdigest()
     print(f"file:   {path}")
@@ -114,8 +118,7 @@ def main() -> int:
         errors.append(f"size {len(data)} != {EXPECTED_SIZE}")
     if actual_sha != EXPECTED_SHA256:
         errors.append(f"sha256 {actual_sha} != {EXPECTED_SHA256}")
-    if data[:4] != b"\x7fELF":
-        errors.append("not an ELF file")
+    if errors:  # Never parse unrecognised or truncated ELF tables.
         print("\n".join(f"FAIL: {e}" for e in errors), file=sys.stderr)
         return 1
 

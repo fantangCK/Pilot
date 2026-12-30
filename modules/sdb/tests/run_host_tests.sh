@@ -60,5 +60,5 @@ echo "SDB host startup gate: ${#SCENARIOS[@]}/${#SCENARIOS[@]} passed"
     -I"$ROOT/tools/runtime" -I"$MODULE_DIR" \
     "$MODULE_DIR/tests/test_sdb_restart.c" \
     "$ROOT/tools/runtime/pilot_sha256.c" \
-    -Wl,--wrap=pthread_create -pthread -ldl -o "$TMP/test_sdb_restart"
+    -Wl,--wrap=pthread_create,--wrap=getifaddrs -pthread -ldl -o "$TMP/test_sdb_restart"
 "$TMP/test_sdb_restart"

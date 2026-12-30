@@ -53,6 +53,13 @@ void sdb_host_test_on_reboot(void)
     abort();
 }
 
+int __wrap_getifaddrs(struct ifaddrs **interfaces)
+{
+    *interfaces = NULL;
+    errno = EIO;
+    return -1;
+}
+
 int main(void)
 {
     PilotLogApi log = {.print = mock_log};
@@ -91,6 +98,17 @@ int main(void)
     assert(g_sdb_options[2].value == 1);
     assert(g_sdb_options[3].value == 2);
     assert(g_wifi_started == 0);
+    /* An SDK query error is not an IP or a successful system connection. */
+    g_system_wifi = 0;
+    g_tried_bringup = 1;
+    bring_up_wifi();
+    assert(!g_system_wifi && !g_wifi_started && !g_tried_bringup);
+    g_tried_bringup = g_ps_disabled = 1;
+    g_last_dhcp_sec = g_last_ps_off_sec = 42;
+    sdb_reset_wifi_timers(0);
+    assert(g_tried_bringup && !g_ps_disabled && !g_last_dhcp_sec && !g_last_ps_off_sec);
+    sdb_reset_wifi_timers(1);
+    assert(!g_tried_bringup);
     printf("SDB in-process restart config reload: pass\n");
     return 0;
 }

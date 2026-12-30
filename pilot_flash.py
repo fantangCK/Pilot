@@ -799,6 +799,52 @@ def run_camera_action(action, yes=False, clean=False, expect=None):
 
 # --- offline status ---
 
+def cmd_snapshot_check():
+    """Compare archived files only. Never populate live install preflight state."""
+    from verify_local_snapshot import checked_path
+    from cp_image import KNOWN
+    from modules.sdb.fx30.verify_libwlanresource import verify
+    sys.path.insert(0, str(TRANSPORT))
+    from cp_flash import classify_cp_image
+
+    spec = completed_map(write=False)
+    root = paths.checked("firmware", "device", "fx30_601", "files")
+    print("FX30 6.01 offline snapshot only; not live state or install authorization")
+    ok = True
+    for label, rel, size in (
+        ("AP", "usr/lib/appFw.so", spec["target"]["binary_size"]),
+        ("CP", "cp/cpapp-b.bin", spec["cp"]["patch"]["target"]["size_bytes"]),
+        ("SDB", "usr/lib/libWlanResource.so", None),
+    ):
+        try:
+            path = checked_path(root, rel)
+            if size is not None and path.stat().st_size != size:
+                raise ValueError(f"unexpected size for {rel}")
+            data = path.read_bytes()
+            digest = sha256(data)
+            if label == "AP":
+                ap = classify_ap_image(data, spec)
+                state = ap["pilot_state"]
+                expected = {"stock": APPFW_BASELINE_SHA256, "installed": APPFW_PILOT_PATCHED_SHA256}
+                matched = ap["nonwindow_stock"] and digest == expected.get(state)
+                print(f"AP windows={state} nonwindow_stock={ap['nonwindow_stock']} sha256={digest}")
+            elif label == "CP":
+                state, _, windows = classify_cp_image(data, spec["cp"]["patch"])
+                matched = state in ("baseline", "patched")
+                print(f"CP variant={KNOWN.get(digest, 'unknown')} upstream={state} sha256={digest}")
+                for window in windows:
+                    print(f"  {window['id']}: {window['state']}")
+            else:
+                matched = verify(data, path) == 0
+            if not matched:
+                print(f"[MISMATCH] {label} differs from the upstream reference")
+                ok = False
+        except (OSError, ValueError) as exc:
+            print(f"[FAIL] {label}: {exc}")
+            ok = False
+    return 0 if ok else 1
+
+
 def cmd_doctor():
     require_ap_writer(WRITER)
     require_cp_writer()
@@ -882,6 +928,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("plan", help="show the injection/restore workflow")
+    commands.add_parser("snapshot-check", help="compare archived AP, CP and SDB Wi-Fi library offline")
     commands.add_parser("doctor", help="offline self-check (no camera)")
     commands.add_parser("map-check", help="verify the runtime-completed FX30 patch map")
     commands.add_parser("dso-build", help="build FX30 AP writer and DSO from pinned upstream")
@@ -901,6 +948,8 @@ def main():
         if args.command == "plan":
             return cmd_plan()
         require_upstream()
+        if args.command == "snapshot-check":
+            return cmd_snapshot_check()
         if args.command == "doctor":
             return cmd_doctor()
         if args.command == "map-check":

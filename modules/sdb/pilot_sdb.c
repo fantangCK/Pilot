@@ -844,9 +844,9 @@ static void handle_apmem(int fd, char *args)
     send_err(fd, "usage: APMEM BASE [soname]|READ|WRITE|PATCH ...");
 }
 
-static void wlan_address(char *text, size_t capacity)
+static int wlan_address(char *text, size_t capacity)
 {
-    (void)pilot_wifi_get_ipv4(DEVICE, text, capacity);
+    return pilot_wifi_get_ipv4(DEVICE, text, capacity);
 }
 
 static volatile int g_shutting_down = 0;
@@ -891,14 +891,6 @@ static void sdb_reset_wifi_timers(int reset_bringup)
     __atomic_store_n(&g_last_ps_off_sec, 0, __ATOMIC_RELEASE);
 }
 
-static int wlan_has_ipv4(const char *address)
-{
-    return address && address[0] &&
-           strstr(address, " no IPv4") == NULL &&
-           strstr(address, " absent") == NULL &&
-           strstr(address, " down") == NULL;
-}
-
 static void sdb_on_suspend(void)
 {
     int was_started = __atomic_load_n(&g_wifi_started, __ATOMIC_ACQUIRE);
@@ -931,8 +923,13 @@ static void bring_up_wifi(void)
     if (__atomic_load_n(&g_shutting_down, __ATOMIC_ACQUIRE)) return;
     if (!g_conf_ready || !g_token[0]) return;
     char address[64];
-    wlan_address(address, sizeof(address));
-    if (g_wifi_mode != 1 && wlan_has_ipv4(address)) {
+    int has_ip = wlan_address(address, sizeof(address));
+    /* Do not change Wi-Fi ownership on a failed interface query. */
+    if (!has_ip && strncmp(address, "IPv4 query error", sizeof("IPv4 query error") - 1) == 0) {
+        __atomic_store_n(&g_tried_bringup, 0, __ATOMIC_RELEASE); /* retry next monitor tick */
+        return;
+    }
+    if (g_wifi_mode != 1 && has_ip) {
         __atomic_store_n(&g_system_wifi, 1, __ATOMIC_RELEASE);
         __atomic_store_n(&g_wifi_started, 1, __ATOMIC_RELEASE);
         sdb_logf("SDB_WIFI_SYSTEM ip=%s", address);
@@ -1061,8 +1058,8 @@ static void describe(char *text, size_t capacity)
             bring_up_wifi();
         }
         char address[64];
-        wlan_address(address, sizeof(address));
-        if (__atomic_load_n(&g_system_wifi, __ATOMIC_ACQUIRE) && wlan_has_ipv4(address)) {
+        int has_ip = wlan_address(address, sizeof(address));
+        if (__atomic_load_n(&g_system_wifi, __ATOMIC_ACQUIRE) && has_ip) {
             snprintf(text, capacity, "System Wi-Fi | %.32s:%d %s",
                      address, SDB_PORT, "[LOCK]");
             return;
@@ -1086,7 +1083,7 @@ static void describe(char *text, size_t capacity)
     ensure_wifi_awake(now_s);
 
     char address[64];
-    wlan_address(address, sizeof(address));
+    int has_ip = wlan_address(address, sizeof(address));
     if (strcmp(address, DEVICE " no IPv4") == 0) {
         int64_t last_d = __atomic_load_n(&g_last_dhcp_sec, __ATOMIC_ACQUIRE);
         if (last_d == 0 || (now_s - last_d) >= 15) {
@@ -1102,6 +1099,10 @@ static void describe(char *text, size_t capacity)
         }
     } else {
         __atomic_store_n(&g_last_dhcp_sec, now_s, __ATOMIC_RELEASE);
+    }
+    if (!has_ip) {
+        snprintf(text, capacity, "%.32s | %.40s", g_ssid, address);
+        return;
     }
     snprintf(text, capacity, "%.32s | %.32s:%d %s",
              g_ssid, address, SDB_PORT, "[LOCK]");

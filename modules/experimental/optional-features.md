@@ -1,10 +1,10 @@
 # Pilot optional features (FX30)
 
 SDB and pre-capture are deliberately **not enabled** in the standard FX30 build manifest.
-An experimental FX30 SDB port now exists in `../sdb-fx30/` and may be manually enabled
+An experimental FX30 SDB port now exists in `../sdb/` and may be manually enabled
 for controlled debugging; pre-capture is host-only (preview frames, not sensor stills).
 
-- SDB reference: `upstream/modules/sdb/`
+- SDB reference: `modules/sdb/` (`PILOT_MODEL=fx30`)
 - Pre-capture reference: A6700 community implementation; no FX30 runtime port is
   claimed here.
 
