@@ -1,6 +1,6 @@
 #include <assert.h>
 #include "../grid/pilot_grid_fx30.c"
-static int draws,released,writes,fail,stale;
+static int draws,released,writes,fail,stale,not_ready;
 static Rect expected={0,60,640,360};
 static GridBook disk;
 static PilotStatus read_file(const PilotFileApi *fs,const char *name,void *buf,size_t cap,size_t *n) {
@@ -16,7 +16,7 @@ PilotStatus pilot_ui_register_options_v1(const char *name,PilotUiOption *rows,si
     assert(!strcmp(name,"pilot_grid.so") && n==6 && rows==opts);
     return PILOT_STATUS_OK;
 }
-static PilotStatus create(uint64_t *out) { *out=123; return PILOT_STATUS_OK; }
+static PilotStatus create(uint64_t *out) { *out=not_ready?0:123; return PILOT_STATUS_OK; }
 static PilotStatus destroy(uint64_t h) { assert(h==123); ++released; return PILOT_STATUS_OK; }
 static PilotStatus draw(uint64_t h,const PilotCanvasLayerFrame *f,PilotCanvasLayerDrawFn fn,void *user) {
     static uint16_t p[640*480];
@@ -38,6 +38,9 @@ int main(void) {
         assert(strcmp(opts[i].label,"Safe Area") && strcmp(opts[i].label,"Center Mark"));
     assert(opts[0].kind==PILOT_UI_OPT_ENUM && opts[0].choice_count==4 && !draws);
     for(int i=2;i<=4;i++) assert(opts[i].kind==PILOT_UI_OPT_SUBMENU && opts[i].sub_count<=7);
+    not_ready=1; choose(opts,1);
+    assert(!draws && !grid_layer && !strcmp(opts[STATUS].action_text,"Canvas busy"));
+    not_ready=0;
     choose(opts,1); assert(draws==1 && grid_layer && !strcmp(opts[STATUS].action_text,"LCD 16:9"));
     expected=(Rect){0,27,640,426}; choose(opts,2); assert(draws==2);
     expected=(Rect){0,0,640,480}; choose(opts,3); assert(draws==3);

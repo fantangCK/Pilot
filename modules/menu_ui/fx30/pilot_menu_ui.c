@@ -1,7 +1,7 @@
 #define _GNU_SOURCE
 #include "../../patch/pilot.h"
 #include "../../sdk/pilot_mod_util.h"
-PILOT_MODULE_META("menu_ui", "0.6.0-fx30", "internal=1")
+PILOT_MODULE_META("menu_ui", "0.6.1-fx30", "internal=1")
 #include "pilot_ui.h"
 #include "localization.h"
 

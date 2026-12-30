@@ -62,7 +62,7 @@ DSO_SHA256 = "9319cfd889c10ceb5b00b26af54ea60ef2c9dbbcfce898f7231f39625ec3e0de"
 DSO_BYTES = 55536
 # Pin all deployment inputs, not this file's own (self-referential) commit.
 FLASH_INPUTS = ("patch", "sdk", "models.json", "targets/fx30", "tools")
-FLASH_TREE_SHA256 = "918928efc994b7cb53ce9fd4369790fadeb601b7a8b6154e82784f12e88da285"
+FLASH_TREE_SHA256 = "a1fdabcc7b634ff40f14f1effa419f4f451a4245dd9feed55c398ed2911bb8e6"
 
 CAMERA_ACTIONS = {
     "ap-prepare", "ap-check", "ap-writer-check", "ap-install", "ap-restore",

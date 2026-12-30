@@ -14,6 +14,10 @@ __asm__(".symver dlsym,dlsym@GLIBC_2.17");
 __asm__(".symver pthread_mutex_trylock,pthread_mutex_trylock@GLIBC_2.17");
 #endif
 PILOT_DECLARE_MODULE_MODEL();
+#if defined(__aarch64__)
+#include "../../sdk/pilot_mod_util.h"
+PILOT_MODULE_META("monitor", "0.5.1", "internal=1")
+#endif
 
 enum { OPD_SCOPE, OPD_CURVE, OPD_SOURCE, COUNT };
 static const PilotLogApi *meter_log;

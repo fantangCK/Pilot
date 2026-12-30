@@ -30,6 +30,10 @@ static int snap(SigmaPbView *v,int force,int z) { assert(force && !z); v->count=
 static int event(int key,int delta) {
     return pilot_fx30_sigma_event_v1((InputFocus){.epoch=epoch,.sigma=1},&(SigmaUiEvent){.struct_size=sizeof(SigmaUiEvent),.action=key,.delta=delta});
 }
+static int finger(int key,int y,int ms) {
+    return pilot_fx30_sigma_event_v1((InputFocus){.epoch=epoch,.sigma=1},
+        &(SigmaUiEvent){.struct_size=sizeof(SigmaUiEvent),.action=key,.x=120,.y=y,.ts_ms=ms});
+}
 int main(void) {
     PilotApi api={.struct_size=sizeof api,.abi_version=PILOT_ABI_VERSION};
     assert(!pilot_module_init(&api));
@@ -39,7 +43,14 @@ int main(void) {
     Rect v={0,60,640,360}; static uint32_t fb[640*480];
     assert(!pilot_fx30_sigma_open_v1(v,1,0,0,NULL));
     assert(pilot_fx30_sigma_open_v1(v,1,0,0,&draw_ops) && paused);
-    assert(event(SIGMA_UI_ACT_DIAL_NAV,10) && pilot_fx30_sigma_render_v1(1,fb,640*480) && offset==2);
+    assert(!finger(SIGMA_UI_ACT_TOUCH_DOWN,12,0));
+    assert(finger(SIGMA_UI_ACT_TOUCH_DOWN,80,0));
+    assert(!pilot_fx30_sigma_event_v1((InputFocus){.epoch=epoch,.dialog=1,.sigma=1},NULL));
+    assert(!finger(SIGMA_UI_ACT_TOUCH_UP,80,1) && owner==-1);
+    assert(finger(SIGMA_UI_ACT_TOUCH_DOWN,240,1));
+    assert(finger(SIGMA_UI_ACT_TOUCH_MOVE,130,2) && offset==2 && focus==3);
+    assert(finger(SIGMA_UI_ACT_TOUCH_UP,130,3) && owner==-1);
+    assert(event(SIGMA_UI_ACT_DIAL_NAV,7) && pilot_fx30_sigma_render_v1(1,fb,640*480) && offset==3);
     assert(!event(99,0) && event(SIGMA_UI_ACT_OK,0) && owner==10);
     assert(event(SIGMA_UI_ACT_BACK,0) && focus==10);
     assert(event(SIGMA_UI_ACT_DIAL_NAV,2) && event(SIGMA_UI_ACT_OK,0) && page);

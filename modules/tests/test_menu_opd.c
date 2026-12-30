@@ -55,7 +55,9 @@ int main(void) {
     const FxCanvasMonitor *c=pilot_fx30_canvas_monitor_v1();
     assert(c && c->abi==FX_CANVAS_ABI && !c->create());
     g_lv_ui_available=1;
+    generation=FX_CANVAS_RENEW-1;
     uint64_t h=c->create();
+    assert(h!=FX_CANVAS_RENEW);
     assert(h && !c->create());
     assert(!c->blit(h,NULL,1,0) && !c->blit(h,panel,335,180));
     assert(!pilot_canvas_is_active_v1());

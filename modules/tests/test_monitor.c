@@ -11,7 +11,8 @@ static PilotStatus mock_log(const char *text)
 static unsigned presented,cleared;
 static int reject,reject_clear,visible;
 static uint16_t last[PILOT_OPD_PIXELS];
-static uint64_t mock_create(void) { return 17; }
+static uint64_t lease=17;
+static uint64_t mock_create(void) { return lease; }
 static int mock_destroy(uint64_t layer)
 {
     assert(layer==17);
@@ -163,6 +164,9 @@ static void test_menu_panel(void)
     set(OPD_SCOPE,OPD_WAVE);
     assert(!visible && strstr(message,"version mismatch"));
     mock_canvas.abi=FX_CANVAS_ABI;
+    lease=FX_CANVAS_RENEW; set(OPD_SCOPE,OPD_WAVE);
+    assert(!visible && !opd_layer && strstr(message,"version mismatch"));
+    lease=17;
     set(OPD_SCOPE,OPD_WAVE);
     assert(visible);
     set(OPD_CURVE,-1);

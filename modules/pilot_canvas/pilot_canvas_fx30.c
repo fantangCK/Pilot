@@ -13,6 +13,10 @@ __asm__(".symver dladdr,dladdr@GLIBC_2.17");
 #endif
 #define CANVAS_PUBLIC __attribute__((visibility("default")))
 PILOT_DECLARE_MODULE_MODEL();
+#if defined(__aarch64__)
+#include "../../sdk/pilot_mod_util.h"
+PILOT_MODULE_META("pilot_canvas", "0.2.2", "internal=1")
+#endif
 static const PilotLogApi *canvas_log;
 static void canvas_trace(const char *s)
 {
@@ -151,7 +155,8 @@ static int presenter_ready(void)
 static uint64_t reserve_slot(CanvasSlot *s,int monitor)
 {
     if(s->layer || !presenter_ready()) return 0;
-    if(!++generation) ++generation;
+    /* Neither zero nor the monitor renewal sentinel is a valid lease. */
+    if(++generation==FX_CANVAS_RENEW || !generation) generation=1;
     s->monitor=monitor;
     s->presented=s->drawn_seq=s->receipt=s->last_pass_ms=0;
     s->detached=s->renew=s->retain=s->restore=0;

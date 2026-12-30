@@ -22,6 +22,8 @@ static int page_count,focus,saved,owner=-1,offset,dirty,zh;
 static uint64_t epoch,layer;
 static Rect view;
 static Touch touch;
+enum { ROW_HEIGHT=52, VISIBLE_ROWS=8 };
+static int drag_start;
 static SigmaUiDrawOps ops;
 static pthread_mutex_t registry=PTHREAD_MUTEX_INITIALIZER;
 static const SigmaPbTool *tools[16],*active;
@@ -109,8 +111,9 @@ PUBLIC int pilot_fx30_sigma_open_v1(Rect v,uint64_t gen,uint32_t uid,int chinese
        v.x>640-v.w || v.y>480-v.h || !draw || draw->struct_size<sizeof ops || !draw->fill_rect ||
        !draw->draw_rect || !draw->draw_text || !draw->draw_hline || !draw->measure_text) return 0;
     if(grid_view) grid_view(v,gen,1);
-    if(canvas->create(&layer)) { if(grid_view) grid_view(v,gen,0); return 0; }
-    view=v; last=epoch=gen; ops=*draw; zh=!!chinese; dirty=1; offset=0;
+    layer=0;
+    if(canvas->create(&layer) || !layer) { layer=0; if(grid_view) grid_view(v,gen,0); return 0; }
+    view=v; last=epoch=gen; ops=*draw; zh=!!chinese; dirty=1; focus=saved=offset=0; touch.down=0;
     pthread_mutex_lock(&registry); photo=uid; pthread_mutex_unlock(&registry);
     return 1;
 }
@@ -128,7 +131,7 @@ static int row_count(void) {
 }
 static int bounds(int i,SigmaUiRect *b) {
     if(page) return page->controls && page->controls->bounds(i,b,page->user);
-    *b=(SigmaUiRect){16,48+48*(i-offset),608,46}; return 1;
+    *b=(SigmaUiRect){16,48+ROW_HEIGHT*(i-offset),608,ROW_HEIGHT-2}; return 1;
 }
 static int activate(int i) {
     if(photo) {
@@ -171,12 +174,21 @@ static int navigate(const SigmaUiEvent *e) {
     if(!n) return 0;
     if(a>=SIGMA_UI_ACT_TOUCH_DOWN && a<=SIGMA_UI_ACT_TOUCH_UP) {
         int result=gesture(&touch,a-SIGMA_UI_ACT_TOUCH_DOWN,e->x,e->y,e->ts_ms);
-        if(result==INPUT_DRAG && !page && abs(e->y-touch.y)>=24) {
-            focus=limit(focus+(touch.y-e->y)/24,0,n-1); touch.y=e->y;
+        if(!page && a==SIGMA_UI_ACT_TOUCH_DOWN && result==INPUT_CAPTURE) {
+            if(e->x<16 || e->x>=624 || e->y<48 || e->y>=48+VISIBLE_ROWS*ROW_HEIGHT) {
+                touch.down=0; return 0;
+            }
+            drag_start=offset;
+        }
+        if(!page && (result==INPUT_DRAG || result==INPUT_DROP)) {
+            int dy=touch.y-e->y;
+            int rows=(dy+(dy<0?-ROW_HEIGHT/2:ROW_HEIGHT/2))/ROW_HEIGHT;
+            offset=limit(drag_start+rows,0,n>VISIBLE_ROWS?n-VISIBLE_ROWS:0);
+            focus=limit(drag_start+(touch.y-48)/ROW_HEIGHT,offset,limit(offset+VISIBLE_ROWS-1,0,n-1));
         }
         if(result!=INPUT_TAP) return result!=INPUT_PASS;
         for(int i=0;i<n;i++) if(bounds(i,&b) && b.w>0 && b.h>0 && e->x>=b.x && e->y>=b.y &&
-            e->x<(int64_t)b.x+b.w && e->y<(int64_t)b.y+b.h && (page || (i>=offset && i<offset+9))) {
+            e->x<(int64_t)b.x+b.w && e->y<(int64_t)b.y+b.h && (page || (i>=offset && i<offset+VISIBLE_ROWS))) {
             focus=i; return activate(i);
         }
         return 0;
@@ -188,7 +200,12 @@ static int navigate(const SigmaUiEvent *e) {
     return 0;
 }
 PUBLIC int pilot_fx30_sigma_event_v1(InputFocus f,const SigmaUiEvent *e) {
-    if(!e || e->struct_size<sizeof *e || !e->action || e->action>SIGMA_UI_ACT_TOUCH_UP || input_owner(f,epoch,0)!=SIGMA) return 0;
+    if(input_owner(f,epoch,0)!=SIGMA) {
+        if(f.epoch==epoch) touch.down=0;
+        return 0;
+    }
+    if(!e || e->struct_size<sizeof *e || !e->action || e->action>SIGMA_UI_ACT_TOUCH_UP) return 0;
+    if(e->action<SIGMA_UI_ACT_TOUCH_DOWN) touch.down=0;
     int playback=!!photo;
     if(playback) pthread_mutex_lock(&registry);
     int rc=navigate(e);
@@ -218,17 +235,20 @@ PUBLIC int pilot_fx30_sigma_render_v1(uint64_t gen,uint32_t *pixels,size_t count
             if(!pb_valid) memset(&pb,0,sizeof pb);
             pb.headline[sizeof pb.headline-1]=0;
         }
-        int n=row_count(); focus=n?limit(focus,0,n-1):0; offset=limit(offset,focus-8,focus);
+        int n=row_count(); focus=n?limit(focus,0,n-1):0; offset=limit(offset,focus-VISIBLE_ROWS+1,focus);
         ops.draw_text(&ctx,24,12,active?pb.headline:photo?(zh?"回放工具":"Playback"):
             owner>=0?(zh?"选项 · 只读":"Options / read only"):(zh?"模块 · 已注册 / 下次启动":"Modules / registered / next boot"),1,0xffffff);
-        for(int i=offset;i<n && i<offset+9;i++) {
+        for(int i=offset;i<n && i<offset+VISIBLE_ROWS;i++) {
             FxMenuRow r={0}; SigmaUiRect b; bounds(i,&b);
             if(active) {
                 snprintf(r.label,sizeof r.label,"%.79s",pb.rows[i].label);
                 snprintf(r.value,sizeof r.value,"%.31s",pb.rows[i].value);
             } else if(photo) snprintf(r.label,sizeof r.label,"%s",tools[i]->title);
             else if(owner>=0) { if(!snapshot(owner,i,&r)) continue; }
-            else if(snapshot(i,-1,&r)) snprintf(r.value,sizeof r.value,"%s / %s",r.registered?"+":"?",r.enabled?"ON":"OFF");
+            else if(snapshot(i,-1,&r)) {
+                char timing[24]; snprintf(timing,sizeof timing,"%.23s",r.value);
+                snprintf(r.value,sizeof r.value,"%s %s %s",r.registered?"+":"?",r.enabled?"ON":"OFF",timing);
+            }
             else { const SigmaUiPageV2 *p=pages+i-modules(); snprintf(r.label,sizeof r.label,"%s",p->title?p->title:p->id); }
             if(i==focus) ops.fill_rect(&ctx,b.x,b.y,b.w,b.h,0xff285772);
             ops.draw_text(&ctx,24,b.y+12,r.label,1,0xffffff);
@@ -247,5 +267,5 @@ PUBLIC PilotStatus pilot_module_init(const PilotApi *api) {
     canvas=pilot_shared_canvas();
     snapshot=dlsym(RTLD_DEFAULT,"pilot_fx30_menu_snapshot_v1");
     grid_view=dlsym(RTLD_DEFAULT,"pilot_grid_view_v1");
-    return canvas && snapshot?PILOT_STATUS_OK:PILOT_STATUS_DISABLED;
+    return canvas && canvas->create && canvas->draw && canvas->destroy && snapshot?PILOT_STATUS_OK:PILOT_STATUS_DISABLED;
 }

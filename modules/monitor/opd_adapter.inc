@@ -23,7 +23,9 @@ static const char *opd_acquire(void)
     if(!canvas) return "Canvas unavailable";
     if(canvas->abi!=FX_CANVAS_ABI || !canvas->create || !canvas->blit || !canvas->destroy)
         return "Canvas version mismatch";
-    opd_layer=canvas->create();
+    uint64_t next=canvas->create();
+    if(next==FX_CANVAS_RENEW) return "Canvas version mismatch";
+    opd_layer=next;
     return opd_layer ? NULL : "Canvas busy or LCD unavailable";
 }
 static const char *opd_present(const uint16_t *pixels)

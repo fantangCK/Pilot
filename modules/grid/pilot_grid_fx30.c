@@ -1,3 +1,6 @@
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#endif
 /* FX30 Grid. Manual LCD references are not measured image bounds. All public
  * view and menu calls are serialized on the UI thread. No camera setters. */
 #include "pilot_ui.h"
@@ -5,6 +8,10 @@
 #include "../pilot_canvas/shared.h"
 #include <stdio.h>
 PILOT_DECLARE_MODULE_MODEL();
+#if defined(__aarch64__)
+#include "../../sdk/pilot_mod_util.h"
+PILOT_MODULE_META("grid", "0.2.1", "internal=1")
+#endif
 static const PilotFileApi *storage;
 static GridBook book;
 static Grid current;
@@ -108,13 +115,19 @@ static void refresh(void) {
         status="Select guide or frame"; goto stop;
     }
     if(!canvas) canvas=pilot_shared_canvas();
-    if(!canvas) { status="Canvas unavailable"; goto stop; }
+    if(!canvas || !canvas->create || !canvas->draw || !canvas->destroy) {
+        canvas=NULL; status="Canvas unavailable"; goto stop;
+    }
     PilotCanvasLayerFrame frame={area.x,area.y,area.w,area.h,255};
     /* A fixed LCD reference survives a new widget. Measured image bounds
      * belong to the viewport provider and must not cross epochs. */
     int (*retain)(uint64_t,int)=dlsym(RTLD_DEFAULT,"pilot_fx30_canvas_static_v1");
     for(int attempt=0;attempt<2;attempt++) {
-        if(!grid_layer && canvas->create(&grid_layer)) { status="Canvas busy"; break; }
+        if(!grid_layer) {
+            uint64_t next=0;
+            if(canvas->create(&next) || !next) { status="Canvas busy"; break; }
+            grid_layer=next;
+        }
         if(retain) retain(grid_layer,mode!=AUTO_VIEW);
         int valid=0;
         PilotStatus rc=canvas->draw(grid_layer,&frame,paint,&valid);

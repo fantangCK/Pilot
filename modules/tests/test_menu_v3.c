@@ -135,6 +135,16 @@ int main(int argc,char **argv) {
         strcpy(g_mod_names[i],names[i]);
         g_mod_enabled[i]=i!=7;
     }
+    FILE *boot=tmpfile(); assert(boot);
+    fprintf(boot,"# summary mount_ms=2 stage_ms=4 load_ms=5 total_ms=11\n%s\t1\t2\t3\t6\tint\t1\t0.6.0\n",names[0]);
+    rewind(boot); fx_read_boot(boot); fclose(boot);
+    assert(strstr(fx_boot_value(0,"ON"),"RAM 6ms"));
+    assert(!strcmp(fx_boot_value(1,"OFF"),"OFF"));
+    boot=tmpfile(); assert(boot);
+    fprintf(boot,"%s\t1\t2\t3\t-1\tsd\t0\t0.1\n",names[0]);
+    rewind(boot); fx_read_boot(boot); fclose(boot);
+    assert(!strcmp(fx_boot_value(0,"ON"),"ON"));
+    fx_read_boot(NULL);
     assert(pilot_ui_register_options_v1(names[0],g_menu_ui_options,1)==PILOT_STATUS_OK);
     PilotUiOption checks[]={
         {.label="Sampled Peak",.kind=PILOT_UI_OPT_ACTION,.on_change=change},

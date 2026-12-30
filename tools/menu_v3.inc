@@ -235,6 +235,40 @@ static void fx_return_from_options(size_t owner)
     g_return_list_page=&fx_pages[FX_MANAGE];
     g_return_list_item=PILOT_ITEM_ID_BASE+(uint32_t)fx_manage_row[owner];
 }
+/* Himpq/Pilot boot-modules.tsv: last loader report, not a live probe.
+ * Refresh only on entering Manage. Older cores have no file. */
+static char fx_boot_source[PILOT_LIST_ITEMS_MAX][24],fx_boot_text[PILOT_LIST_ITEMS_MAX][56];
+static void fx_read_boot(FILE *file)
+{
+    memset(fx_boot_source,0,sizeof fx_boot_source);
+    if(!file) return;
+    char line[320];
+    for(unsigned row=0;row<65 && fgets(line,sizeof line,file);row++) {
+        char *end=strchr(line,'\n');
+        if(!end) break;
+        *end=0;
+        if(line[0]=='#') continue;
+        char *rest=line,*col[8];
+        for(int j=0;j<8;j++) col[j]=strsep(&rest,"\t");
+        if(!col[7] || rest || !*col[7]) continue;
+        size_t i=fx_owner(col[0]);
+        if(i>=g_mod_count || i>=PILOT_LIST_ITEMS_MAX) continue;
+        int ram=!strcmp(col[5],"int");
+        if((!ram && strcmp(col[5],"sd")) || (strcmp(col[6],"0") && strcmp(col[6],"1"))) continue;
+        int valid=1;
+        for(int j=1;j<=4;j++) {
+            size_t n=strlen(col[j]);
+            if(!n || n>9 || strspn(col[j],"0123456789")!=n) valid=0;
+        }
+        if(valid) snprintf(fx_boot_source[i],sizeof fx_boot_source[i],"%s %.9sms",ram?"RAM":"SD",col[4]);
+    }
+}
+static const char *fx_boot_value(size_t i,const char *toggle)
+{
+    if(i>=PILOT_LIST_ITEMS_MAX || !fx_boot_source[i][0]) return toggle;
+    snprintf(fx_boot_text[i],sizeof fx_boot_text[i],"%s | %s",toggle,fx_boot_source[i]);
+    return fx_boot_text[i];
+}
 static PilotUiComponent fx_module_row(size_t owner)
 {
     PilotModOptReg *reg=find_module_opt_reg(g_mod_names[owner]);
@@ -282,6 +316,9 @@ static const PilotUiPage *fx_build(void *user)
     PilotUiPage *page=&fx_pages[id];
     size_t n=0;
     if(id==FX_MANAGE) {
+        FILE *boot_file=fopen("/tmp_wbshd/pilot/boot-modules.tsv","r");
+        fx_read_boot(boot_file);
+        if(boot_file) fclose(boot_file);
         page->title=zh?"模块管理":"Module Management";
         size_t owners[PILOT_LIST_ITEMS_MAX],ranks[PILOT_LIST_ITEMS_MAX];
         for(;n<g_mod_count && n<PILOT_LIST_ITEMS_MAX;n++) {
@@ -293,6 +330,7 @@ static const PilotUiPage *fx_build(void *user)
             size_t owner=owners[i];
             fx_manage_row[owner]=i;
             fx_rows[id][i]=fx_module_row(owner);
+            fx_rows[id][i].value=fx_boot_value(owner,fx_rows[id][i].value);
         }
     } else {
         page->title=fx_titles[id];
@@ -389,6 +427,7 @@ static void fx30_update_value(size_t idx,const char *value)
     if(fx_category(g_active_page)) rows=fx_rows[(uintptr_t)g_active_page->user_data];
     else if(g_active_page==&g_mod_opt_pages[idx]) rows=g_mod_opt_comps[idx];
     if(!rows) return;
+    if(g_active_page==&fx_pages[FX_MANAGE]) value=fx_boot_value(idx,value);
     for(size_t r=0;r<g_active_page->component_count;r++)
         if(rows[r].target_page==&g_modules_detail_pages[idx] || rows[r].target_page==&g_mod_opt_pages[idx])
             rows[r].value=g_list_val_strings[r]=value;
@@ -406,6 +445,7 @@ int pilot_fx30_menu_snapshot_v1(unsigned owner,int option,FxMenuRow *out)
     if(reg && reg->options && strcmp(name,"pilot_sdb.so")) out->options=reg->count;
     if(option<0) {
         snprintf(out->label,sizeof out->label,"%s",g_mod_list_labels[owner]);
+        snprintf(out->value,sizeof out->value,"%s",fx_boot_source[owner]);
         return 1;
     }
     if(option>=out->options) return 0;
