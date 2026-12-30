@@ -7,6 +7,7 @@ export PILOT_MODEL=fx30 AARCH64_CC=aarch64-linux-gnu-gcc
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
 mkdir "$t/modules"; cp -r "$src/modules/menu_ui" "$t/modules/"; ln -s "$src/patch" "$t/patch"; ln -s "$src/sdk" "$t/sdk"
 ln -s "$src/modules/pilot_canvas" "$t/modules/pilot_canvas"
+ln -s "$src/modules/usbssd" "$t/modules/usbssd"
 ui=$t/modules/menu_ui
 mv "$ui/fx30/"* "$ui/"
 rmdir "$ui/fx30"
@@ -15,7 +16,7 @@ cc -std=c11 -Wall -Wextra -Werror -DPILOT_MODEL_FX30 -I"$src/patch" -I"$ui" \
     "$(dirname "$0")/../modules/tests/test_menu_i18n.c" -o "$t/test-i18n"
 "$t/test-i18n"
 bash "$ui/build.sh" "$t/base.so"
-echo "ab224bca9556912e340e7d3a097f10b031963ecc285f4326b2ad1f2dea9445f6  $t/base.so" | sha256sum -c -
+echo "3a9f6c73e77a85b0d6580118e4a06cbb3264ec32a820ef818278680c5c6fd862  $t/base.so" | sha256sum -c -
 python3 - "$ui/pilot_menu_ui.c" <<'PY'
 from pathlib import Path
 import sys

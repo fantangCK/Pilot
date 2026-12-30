@@ -14,6 +14,36 @@ static const char *fx30_menu_text(const char *module, const char *value, int zh)
                 return zh ? sdb[i].cn : sdb[i].en;
         return value;
     }
+    if (!strcmp(module,"pilot_usbssd.so")) {
+        static const struct { const char *en,*cn; } usb[] = {
+            {"SES: off","SES：关闭"},{"SES: powering up","SES：上电中"},
+            {"SES: online","SES：在线"},{"SES: stopping","SES：停止中"},
+            {"USB recovery required","需要 USB 恢复"},{"SES unavailable","SES 不可用"},
+            {"SES start? Again","启动 SES？再按一次"},{"Eject? Again","弹出？再按一次"},
+            {"RO event? Again","只读事件？再按一次"},{"Request OUT","请求弹出"},
+            {"Ejected","已弹出"},{"Ejecting","弹出中"},{"ON: Slot 1","ON: 槽位 1"},
+            {"ON: Slot 2","ON: 槽位 2"},{"Blocked: No host role","未开启 USB 主机模式"},
+            {"Busy","忙"},
+            {"Busy: opening","忙：正在打开"},{"Busy: media open","忙：媒体已打开"},
+            {"Target: slot 1","目标：槽位 1"},{"Target: slot 2","目标：槽位 2"},
+            {"Slot 1","槽位 1"},{"Slot 2","槽位 2"},{"Invalid slot","无效槽位"},
+            {"Slot 1 reserved","槽位 1 保留"},{"Slot 2 occupied","槽位 2 被占用"},
+            {"Slot AP unknown","槽位 AP 未知"},{"Need AP reader","需要 AP 读取"},
+            {"Block list unknown","块列表未知"},{"OFF: No SSD daemon","OFF: 无 SSD 服务"},
+            {"Check SSD daemon","检查 SSD 守护"},{"Not confirmed","未确认"},
+            {"State unknown","状态未知"},{"Unknown","未知"},{"Check slot","检查槽位"},
+            {"Check","检查"},{"Read","读取"},{"Read / Watch","读取/监听"},
+            {"Watch owner","监听所有者"},{"OFF","关"},{"No photo source","无照片源"},
+            {"Mounted RW","已读写挂载"},{"Mounted RO","已只读挂载"},
+            {"Mounted elsewhere","已在别处挂载"},{"Disk found","已发现磁盘"},
+            {"Disk changed or RO","磁盘已变更或只读"},{"Disk probe failed","磁盘探测失败"},
+            {"Eject","弹出"},{"Ejecting","弹出中"},{"External power","外部供电"},
+        };
+        for (size_t i=0;i<sizeof usb/sizeof usb[0];++i)
+            if (option_text_matches(value,usb[i].en,usb[i].cn))
+                return zh ? usb[i].cn : usb[i].en;
+        return value;
+    }
     if (!strcmp(module,"pilot_lcdcal.so") || !strcmp(module,"pilot_canvas.so")) {
         static const struct { const char *en,*cn; } lcd[]={
             {"Live View / Photo","取景 / 回放照片"},{"Color Chart","参考色卡"},

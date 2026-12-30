@@ -1,5 +1,6 @@
 /* Present registered options in the active language without modifying them. */
 #include "../pilot_canvas/localization.h"
+#include "../usbssd/localization.h"
 
 typedef struct {
     const char *label;
@@ -64,6 +65,23 @@ static PilotOptionText pilot_option_text(const char *module, const PilotUiOption
         ENUM(opt_focal_mode, focal_choices);
         ENUM(opt_status_show, onoff_choices);
         ENUM(opt_disp_mode, disp_choices);
+    }
+    if (strcmp(module, "pilot_usbssd.so") == 0) {
+        const PilotUsbSsdStrings *en = &k_usbssd_strings[PILOT_LANG_EN];
+        const PilotUsbSsdStrings *zh = &k_usbssd_strings[PILOT_LANG_ZH];
+        const PilotUsbSsdStrings *current = &k_usbssd_strings[lang];
+        LABEL(opt_record);
+        LABEL(opt_status);
+        LABEL(opt_disk);
+        LABEL(opt_transport);
+        LABEL(opt_vbus);
+        LABEL(opt_bus);
+        LABEL(opt_preflight);
+        LABEL(opt_host_status);
+        LABEL(opt_disk_status);
+        LABEL(opt_photo);
+        LABEL(opt_slot);
+        LABEL(opt_eject);
     }
 #undef ENUM
 #undef LABEL
