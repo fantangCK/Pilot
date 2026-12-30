@@ -168,7 +168,11 @@ checkmediaexist，**完全不碰硬件直接返回 OK**。
 +0x78（devpath）/+0x248/+0x270/+0x278（unmount/setmediapower/checkmediaexist）在 rm_mount 内无访问
 ——原厂安装点在别处（候选：rm_mount4mmc 2dc8c 或 rootdev 分配初始化路径），A7M4 hook 的覆写语义
 因此是"覆盖既有安装"而非"首次安装"，移植时必须先在 FX30 找到原厂安装点核对。
-dev 侧 +0x70/+0x80/+0x98/+0xa0 布局同样待核。
+**rootdevctrl vtable 安装点已定位**：全库扫描证实 +0x248(unmount)/+0x270(setmediapower)/
++0x278(checkmediaexist) 在 199xx 通用 rootdev 初始化路径（mcmn_drv_open 内）以 x0 写入安装，
+另有 27874/2e2f0/31164/36ed0 各驱动覆写点——**三偏移与 A7M4 完全一致** ✅。
+A7M4 hook 的覆写语义成立：在原厂安装之后替换为代理实现即可。
+dev 侧 +0x70/+0x80/+0x98/+0xa0 布局同样待核（最后一个未证结构）。
 
 ### 8.4 vtable 安装清单（FX30 修正版——已证偏移，禁止照搬 A7M4）
 
