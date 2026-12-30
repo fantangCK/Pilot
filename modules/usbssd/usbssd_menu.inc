@@ -87,7 +87,14 @@ static void usbssd_refresh(PilotUiOption *o, void *unused);
 static void photo_toggle(PilotUiOption *, void *);
 static int photo_attached(void);
 #if PILOT_USBSSD_POWER_LAB && PILOT_USBSSD_LAN_RO
-static const char *hostup_click(void);
+static long long tick(void);
+#endif
+#if PILOT_USBSSD_POWER_LAB && PILOT_USBSSD_LAN_RO
+#include "usbssd_session_state.inc"
+static const char *ses_start_click(void);
+static const char *ses_stop_click(void);
+static const char *ses_slot_click(void);
+static const char *ses_state_label(void);
 #endif
 static void usbssd_command(PilotUiOption *, void *);
 static PilotUiOption usbssd_options[] = {
@@ -135,6 +142,20 @@ static void usbssd_render(const SsdReply *r)
         r->phase==SSD_OFF ? "OFF" : "Eject";
 }
 
+#if PILOT_USBSSD_POWER_LAB && PILOT_USBSSD_LAN_RO
+/* Pending double-click confirm for the Record row. Scoped per session
+ * state and cancelled by any other row action, so a stray tap on Slot or
+ * Eject can never leave a stale arm behind. */
+static long long ses_confirm=-1;
+static int ses_confirm_state=-1;
+static void ses_cancel_confirm(void)
+{
+    ses_confirm=-1;
+    ses_confirm_state=-1;
+    usbssd_options[0].action_text=ses_state_label();
+}
+#endif
+
 static void usbssd_command(PilotUiOption *o,void *unused)
 {
     (void)unused;
@@ -143,10 +164,27 @@ static void usbssd_command(PilotUiOption *o,void *unused)
           !strcmp(o->label,"USB SSD Eject") ? EJECT_ROW : -1;
     if (i<0) return;
 #if PILOT_USBSSD_POWER_LAB && PILOT_USBSSD_LAN_RO
-    /* Independent power-on transaction. hostup_click owns g_busy exactly like
-     * lan_click/owner_click: entering here with the dispatcher lock held would
-     * make every click an instant "Busy". Must stay above the acquisition. */
-    if (i==0) { o->action_text=hostup_click(); return; }
+    /* A confirmation authorizes only the operation the user saw. */
+    int state=g_ses.state;
+    long long now=tick();
+    int armed=ses_confirm>=0 && ses_confirm_state==state && now>=ses_confirm && now-ses_confirm<=8000;
+    ses_cancel_confirm();
+    if (i==SLOT_ROW) { o->action_text=ses_slot_click(); return; }
+    if (i==EJECT_ROW) { o->action_text=ses_stop_click(); return; }
+    if (state!=USBSES_ONLINE && state!=USBSES_OFF && state!=USBSES_ERROR) {
+        o->action_text=ses_state_label();
+    } else if (armed) {
+        o->action_text=state==USBSES_ONLINE ? ses_stop_click() : ses_start_click();
+    } else {
+        ses_confirm=now;
+        ses_confirm_state=state;
+#if PILOT_USBSSD_EVENT_RO
+        o->action_text=state==USBSES_ONLINE ? "Eject? Again" : "RO event? Again";
+#else
+        o->action_text=state==USBSES_ONLINE ? "Eject? Again" : "SES start? Again";
+#endif
+    }
+    return;
 #endif
     if (atomic_flag_test_and_set(&g_busy)) { o->action_text="Busy"; return; }
     SsdReply before={0}, after={0};
@@ -213,6 +251,7 @@ static void usbssd_command(PilotUiOption *o,void *unused)
 #include "usbssd_lan_menu.inc"
 #if PILOT_USBSSD_POWER_LAB
 #include "usbssd_hostup.inc"
+#include "usbssd_session.inc"
 #endif
 #else
 #include "usbssd_test.inc"
@@ -263,6 +302,9 @@ static const char *usbssd_port_summary(const UsbSsdStatus *s,const Cache *a,
 static void usbssd_refresh(PilotUiOption *o, void *unused)
 {
     (void)unused;
+#if PILOT_USBSSD_POWER_LAB && PILOT_USBSSD_LAN_RO
+    ses_cancel_confirm();
+#endif
 #if PILOT_USBSSD_LAN_RO
     if (o && o->label && !strcmp(o->label,"USB Host Status")) {
         o->action_text=usbssd_options[PHOTO_ROW-2].action_text=owner_click();
@@ -293,6 +335,16 @@ static void usbssd_refresh(PilotUiOption *o, void *unused)
     if (o && o->label && !strcmp(o->label,"USB SSD Preflight") &&
         s.host_state == USBSSD_HOST_ON && s.path_ok && s.disk_name[0])
         s.raw_veto = usbssd_raw_node(s.disk_name);
+#if PILOT_USBSSD_POWER_LAB && PILOT_USBSSD_LAN_RO
+    snprintf(row[0],sizeof row[0],"%s",ses_state_label());
+    usbssd_options[SLOT_ROW].action_text=g_ses.target_rm_idx==USBP_RMIDX_SLOT1 ? "Target: slot 1" : "Target: slot 2";
+#if PILOT_USBSSD_EVENT_RO
+    usbssd_options[EJECT_ROW].action_text=g_ses.state==USBSES_ONLINE?"Request OUT":ses_state_label();
+#else
+    usbssd_options[EJECT_ROW].action_text=ses_media_busy()?"Busy: media open":
+        g_ses.state==USBSES_ONLINE?"Eject":ses_state_label();
+#endif
+#else
     SsdReply service={0};
     int rc=usbssd_query(&service);
     /* A late READY reply cannot override a disconnect or device swap
@@ -310,6 +362,7 @@ static void usbssd_refresh(PilotUiOption *o, void *unused)
     }
     snprintf(row[0], sizeof row[0], "%s", !rc ? usbssd_phase_text(&service) :
              rc==-ENOENT ? "OFF: No SSD daemon" : "Check SSD daemon");
+#endif
     snprintf(row[1], sizeof row[1], "%s / %s %s", usbssd_host_text(&s),
              usbssd_disk_text(&s), s.disk_name);
     if (s.disk_name[0]) {
@@ -336,7 +389,12 @@ static void usbssd_refresh(PilotUiOption *o, void *unused)
     if (s.bus_ok)
         snprintf(row[extra+1], sizeof row[0], "Root%d Dev%d MSC%d", s.roots, s.devices, s.storage_if);
     else strcpy(row[extra+1], "Bus unknown");
+#if PILOT_USBSSD_POWER_LAB && PILOT_USBSSD_LAN_RO
+    if (g_ses.state==USBSES_ONLINE)
+        strcpy(row[extra+2],usbp_label());
+#else
     if (!rc && service.media_online) strcpy(row[extra+2],"Native exFAT online");
+#endif
     else if (s.host_state == USBSSD_HOST_GADGET || s.host_state == USBSSD_HOST_OFF)
         snprintf(row[extra+2], sizeof row[0], "%s", usbssd_power_blocker(&s));
     else if (s.host_state != USBSSD_HOST_ON || !usbssd_host_udc_ok(s.udc) || !s.bus_ok || !s.path_ok)

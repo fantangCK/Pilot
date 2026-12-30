@@ -17,7 +17,7 @@ static int usbssd_fsys_index(const char *name, const char *dev)
 /* Nonzero (including unknown) vetoes POSIX. Zero means no link observed. */
 static int usbssd_fsys_slot(const uint64_t a[64], const uint64_t b[64], int id)
 {
-    if (id<26 || id>29 || memcmp(a,b,64*sizeof *a)) return -1;
+    if ((id!=1 && (id<26 || id>29)) || memcmp(a,b,64*sizeof *a)) return -1;
     uint64_t drive=a[26+id];
     if (!drive) {
         /* A letter without its reverse device entry may be this very disk

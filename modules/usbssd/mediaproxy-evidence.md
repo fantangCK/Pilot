@@ -201,3 +201,13 @@ A7M4 值表已提取（+0x00=0x60、+0x04 只读标志、+0x10/0x18 扇区参数
 +0x4c/+0x50/+0x94 设备类型：idx2=CFexpress-A(0x8701/0xf0/0x09)、idx1=SDXC-V90(0x8202/0xf0/0x07)）。
 **FX30 布局未证**——需在 FX30 nvme_open/sd 路径对照这些信息字段是否同布局；
 FX30 是否区分 CFexpress（FX3x 双槽均为 CFexpress-A/SD 复合）决定身份值的适用性。
+
+
+### 8.6 FX30 6.01 release 与 unmount 静态复核（2026-12-30）
+
+本地 `libInfraMediaCommon.so` SHA-256 `1ddec7e4d903eaca7cdc7901936b99a9bf97bc52f67259cd3ebb3ee60620b40b`。
+`0x197d8–197dc` 经 GOT `0x70e58` 安装 default_release；`0x1937c–1938c`、`0x19b04–19b0c` 经 dev+0x6d8 传 dev 调用。
+`0x233e0–23424` 关闭非 -1 fd，回填 -1，并清空信息块；正常返回 0 **不证明 close 错误已上报或媒体落盘**。
+`0x18ba0–18bb0` 通过 root+0x248 调 unmount(root)。代理仅在原厂发起该回调、对象前像匹配且无活动句柄时恢复根对象。
+`0x25534–25550` 的 getsizero 输出逻辑扇区大小、扇区数、只读位；当前只接受 512 字节且与枚举容量一致的盘。
+安装器表项位于 GNU_RELRO；测试只在合成内存做前像/拒绝/恢复检查，不证明真机改写时线程已静止。

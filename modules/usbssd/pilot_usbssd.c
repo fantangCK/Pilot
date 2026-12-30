@@ -51,6 +51,13 @@ static const char *usbssd_ap_veto(void)
     UsbApState s;
     return usbssd_ap_sample(usb_ap_reader,&s) ? usbssd_ap_block(&s) : "AP USB unknown";
 }
+#if PILOT_USBSSD_POWER_LAB && PILOT_USBSSD_LAN_RO
+#include "usbssd_proxy.inc"
+#include "usbssd_proxy_install.inc"
+#include "usbssd_proxy_plat.inc"
+#include "usbssd_proxy_impl.inc"
+#include "usbssd_proxy_install_impl.inc"
+#endif
 #include "usbssd_menu.inc"
 #include "usbssd_photo.inc"
 
@@ -66,3 +73,12 @@ __attribute__((visibility("default"))) PilotStatus pilot_module_init(const Pilot
     return pilot_ui_register_options("pilot_usbssd.so", usbssd_options,
                                      sizeof usbssd_options / sizeof usbssd_options[0]);
 }
+
+#if PILOT_USBSSD_POWER_LAB && PILOT_USBSSD_LAN_RO
+/* If the module is ever dlclose'd while hooks are armed, the stock dispatch
+ * would jump into unmapped memory. Strip all patches before the image goes. */
+__attribute__((destructor)) static void usbssd_module_fini(void)
+{
+    usbp_uninstall();
+}
+#endif

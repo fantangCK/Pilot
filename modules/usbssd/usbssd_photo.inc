@@ -42,6 +42,9 @@ int pilot_usbssd_photo_detach_v1(uint64_t session)
 static void photo_toggle(PilotUiOption *o, void *unused)
 {
     (void)unused;
+#if PILOT_USBSSD_POWER_LAB && PILOT_USBSSD_LAN_RO
+    ses_cancel_confirm();
+#endif
     static uint64_t presented;
     o->value = 0;
     /* Switching off stops subsequent files; let an in-flight file finish. */

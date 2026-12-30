@@ -143,3 +143,37 @@ ec0dcdfa2bd0bb9236137821ecd620ea4c726adc4b5455da9ced25287f158651  libInfraFsys.s
 - 反查 `Fsys_Mount@plt` 仅 2e51258，仍回到 §2 的两个调用点。`appFw` **确有 Linux `mount@plt`**，但唯一直接调用 2f6e118 的包装器 2f6e0f8 仅见 2b45030 调用，固定 `/dev/nflasha30` → `/usr/data/lut`，`vfat`（390bbca、390bcc4、3b99107），不是 USB。未排除其他组件先挂卷、间接调用、动态拼包或运行时配置变化。
 
 复核范围：`9760f5a` 工作树，§5 的 appFw、MediaConfig 和 §6 的旧 Backup 哈希一致。按 `.text` `[0x1594ab0,0x2f8bba8)` 全量扫描直接 `B/BL`，不截取前 20 条；按 §6 对 bank0 原始 16 项复算上表。仅离线静态分析，未连机、联网、运行固件或调用私有接口。
+
+
+## 10. FX30 6.01 真机：Slot 2 会话在线、原厂无卡（2026-12-30）
+
+实机 PS1008，Pilot 组合实验版 `b65d2be1fec0c854eb0de78cb681b488b0ef1df5da7106a6424f2d564257858e`。私有记录 `local/modules/usbssd/results/slot2_route/run_001/online.json`。`usb_role_probe` 的 MEDIA_FIELDS、CACHE_GUARDS 通过代码前像与双读检查。机身 STBY，挂载表 `1000/1010/4000`，model_852=0；全媒体枚举 8 项，Slot 2 为 `1010/offset 1/index 1`，USB 为 `2000/offset 3/index 3`。结合 §9.2，若 USB 事件走该回调，会被过滤；这不是事件到达记录，也不能解释所有挂载路径。不能据此将 USB 当作 Slot 2 插入。
+
+用户此前观察 `Proxy: waiting`、原厂无卡。内核开机 +881.65 秒出现断开、+908.23 秒重新枚举，原因未定；会话日志 +909 秒重新上线 Slot 2。+1067 至 +1070 秒 sda 读 13 次、128 扇区，写 0，未见 im.elf 持有 sda。两段不能合计为连续供电。下一步仅在代理解除且 SSD 已安全移除后做空槽/实体卡对照，记录原厂状态与挂载回执，不能以静态 ID 判定在位。
+
+### 10.1 同一启动的 Slot 2 空槽 → 实体卡（SSD 已退出）
+
+私有记录同目录 `slot2_empty.json`、`slot2_inserted.json`、`slot2_nvme.json`。`im.elf` PID 518，日志 `down done`，VBUS 双读 0，两级 PM auto，STBY。+1254 秒只有 mmcb；+1296.51 秒 NVMe PCI 枚举，+1296.63 秒识别 p1。插入的是 CX256GCFA（NVMe，500118192 个 512 字节扇区），不是 SD 路径。+1323 和 +1392 秒均见 fd 142、143 指向 `/dev/nvme0n1`，mmcb 保持；抽样 NVMe 读 133 次、写 0。三项挂载 ID、model_852 和八项事件路由逐项相同，不能据这些静态字段判定空槽。两个设备句柄不等于两个录像文件，也不能假定待机时句柄必为零。当前 `ses_stop_click` 依赖零句柄，原厂若长期持有代理设备，需先验证原厂卸载和释放顺序，不能超时断电。未验证卷盘符、录像许可或 SSD 录像。
+
+
+### 10.2 卡二挂载回写与实验版启动保护
+
+用户确认实体卡二图标、剩余时间正常，无建库或格式化提示。`inserted_words.json`：+1694.35 秒，PID 518，STBY，mmcb 与 nvme0n1 同时存在。`usb_role_probe.py --slot-writeback` 核对代码、槽 ID 和两轮读数；以 0x822aab4 为起点、步长 112，+28/+32/+36 分别读到卡一 `[3,1,4]`、卡二 `[9,1,4]`。0x2d09138 附近写入，0x2d0e968 附近清零。三字的各自语义尚未确认；之前的空槽采样未采这三字，不能补推。
+
+`local/build/usbssd/run_003/pilot_usbssd.so` 为未部署的组合实验版。仅允许卡一 `[3,1,4]`、卡二三字全零、mmcb 存在且无其他 MMC（mmcb1 除外）或 NVMe 的实验布局；检查点为安装前、启用前。在线每 200 ms 检查块设备，异常时停止接受新的代理打开，等待现有句柄和根对象释放，不强制断电。轮询不能排除热插入竞态，**会话期间不得插拔实体卡**。全零已在本次同启动空槽对照中观察到；不是物理排他锁或原厂挂载许可。
+
+`Proxy: no request` 只表示本次启用后未观察到目标代理请求；`root only` 表示代理接管根对象，不是 Fsys 挂载成功；`open failed` 保留本次会话失败历史，`open` 是当前块句柄。日志 req/try/fail/release/detach 分别计目标挂载请求、打开尝试、打开失败、成功释放、成功解绑。尚未合成原厂事件、确认 Fsys 挂载或实现录像验收。
+
+### 10.3 同启动的卡二取出复测
+
+`empty_words.json`（+2192.70 秒）、`empty_recheck.json`（+2203.33 秒）：PID 518，STBY。两次均为卡一 `[3,1,4]`、卡二 `[0,0,0]`，仅见 mmcb、mmcb1，复测时 im.elf 仍持有 mmcb（121、122），未见 NVMe 句柄。与 §10.2 配对，证实该配置下卸载后卡二三字归零，不能推出回写清零、关句柄、设备消失三者的先后次序。该观测不验证代理安装或 SSD 挂载；不应把实体卡三字直接当作 SSD 挂载值。
+
+
+## 11. Slot 2 输入队列实验（未上机）
+
+`usbssd_event.inc` 只随 `PILOT_USBSSD_EVENT_RO=1` + LAN_RO + POWER_LAB 编译。使用捕获的 Pilot appFw `7bc8582f98c06554c2e8a84e59a60c61f4bd6501b03c099bc4355d34b02f6ce5`。在 §9.2 的 IMD→InfraInput 边界投递，不修改 MediaDetect 内部对象、回写三字或媒体路由，也不直接调用 exec_mount。它模拟的是应用输入，不是物理插卡；不能保证下游查询实际 RM 状态时认可。
+
+- 2e4f7c0–2e4f84c 构造 5 个 u32；基址 x29+72，+0 为键表第 1 号偏移 `0x0c000004`，+8 为正常 IN=1 / OUT=0；+12 来自原通知 +28 的字节计数。本实验虚拟计数固定 0，不读取或改写实体卡 removeCount；下游是否去重、是否需要真实计数未验证。其余字段为 0。不是把媒体 ID 或事件序号 2 当作键码。
+- 2eafe34 调 2eafd6c，后者 osal_valloc_msg_wait 后 memcpy；2eafe5c 调 osal_snd_msg，非零分支记录错误并 osal_free_msg，2eafebc 返回发送状态。沿用原调用参数（20 字节，队列 0x807a0020，源 0）。分配等待可能阻塞；仅会话工作线程调用。运行时核对四段代码指纹、原厂八项路由前后两遍、键表、STBY、物理槽和 Fsys ID 1。代理以只读 fd 打开 SSD；本实验不验证可写能力。
+- IN 返回零仅显示 `RO: IN queued`；RM2 双向表有盘符并有代理根、活动句柄才显示 `RO: RM2 linked`。Eject 在待机时允许带只读句柄发 OUT；等待本次新的解绑、零句柄、无根、RM2 无盘符、卡二回写全零和块设备检查通过。15 秒未确认、发送失败或介质异常保留供电进入 recovery，不自动重发。若 IN 被忽略，可能没有解绑，不能将超时解释为弹出成功。停止测试，保留日志，不强拔盘。
+- 离线 `python3 -B tools/usb_offline.py --snapshot`：10 个测试程序通过；真实镜像仅用于校验静态前像，发送为模拟函数。尚未验证原厂线程环境、输入去重、下游存在性查询、真实挂载/卸载或录像。测试只使用无重要数据的盘，拒绝建库、格式化与修复提示。

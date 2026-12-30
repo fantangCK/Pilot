@@ -13,7 +13,7 @@ else:
 
 PILOT = Path(__file__).resolve().parents[1]
 TESTS = ('usbssd', 'usb_lan_menu', 'usb_lan_session', 'usbssd_port_cache', 'usbssd_exfat',
-         'usb_port_trace', 'usbssd_daemon', 'usb_hostup')
+         'usb_port_trace', 'usbssd_daemon', 'usb_hostup', 'usb_proxy')
 # Exact device capture, including the Pilot-extended appFw. Not a stock baseline.
 IMAGES = {
     'PILOT_TEST_USB_OBJ': ('libObj.so', 'b8c1cd83c697bc849534f11cd96a898ce2fc72b4b16256de155c07b307a455c6'),
@@ -65,9 +65,13 @@ def main():
         cli.error(str(error))
     with local_paths.temporary_dir('usbssd', 'offline') as tmp:
         env.update(TMPDIR=str(tmp), ASAN_OPTIONS='detect_leaks=1', UBSAN_OPTIONS='halt_on_error=1')
-        for name in TESTS:
+        for name in (*TESTS, 'usb_proxy_ro'):
             binary = tmp / name
-            subprocess.run(['cc', '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-DPILOT_MODEL_FX30',
+            variant = []
+            if name == 'usb_proxy_ro':
+                variant = ['-DPILOT_USBSSD_EVENT_RO=1']
+                name = 'usb_proxy'
+            subprocess.run(['cc', '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-DPILOT_MODEL_FX30', *variant,
                             '-Ipatch', '-Imodules/menu_ui', '-fsanitize=address,undefined',
                             '-fno-omit-frame-pointer', '-no-pie', '-pthread', '-rdynamic',
                             f'modules/tests/test_{name}.c', '-ldl', '-lm', '-o', binary],

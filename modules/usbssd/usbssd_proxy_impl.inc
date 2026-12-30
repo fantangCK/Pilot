@@ -1,0 +1,241 @@
+/* USB SSD media proxy hook implementations (see usbssd_proxy.inc).
+ * Ported from the A7M4 usb_cmn_rm_* hooks with v1 simplification:
+ * vtable slots keep the stock default implementations (passthrough IO);
+ * the AIO/zero-copy engine is a later performance milestone. */
+#ifndef USBSSD_PROXY_IMPL_INC
+#define USBSSD_PROXY_IMPL_INC
+
+#ifndef USBP_O_RDWR
+#define USBP_O_RDWR    0x00002
+#define USBP_O_DIRECT  0x10000
+#define USBP_O_CLOEXEC 0x80000
+#endif
+
+usbp_state_t g_usbp = { .dev_path = "/dev/sda" };
+usbp_stock_t usbp_stock;
+
+/* Session history, not an Fsys receipt. No logging or I/O on stock threads. */
+static void usbp_reset_stats(void)
+{
+    g_usbp.requests=0;
+    g_usbp.attempts=0;
+    g_usbp.failures=0;
+    g_usbp.releases=0;
+    g_usbp.detaches=0;
+}
+
+static const char *usbp_label(void)
+{
+    if (g_usbp.active_open_count) return "Proxy: open";
+    if (g_usbp.failures) return "Proxy: open failed";
+    if (g_usbp.root) return g_usbp.releases ? "Proxy: released" : "Proxy: root only";
+    if (g_usbp.detaches) return "Proxy: detached";
+    if (g_usbp.attempts) return "Proxy: attempted";
+    return g_usbp.requests ? "Proxy: requested" : "Proxy: no request";
+}
+
+/* mount-time virtual methods on the rootdevctrl: the media behind this slot
+ * is a daemon-powered SSD, so the physical-slot operations become no-ops that
+ * report presence/success without touching hardware. */
+uint32_t usbp_unmount(void *rootdevctrl)
+{
+    uint8_t *root=rootdevctrl;
+    if (!root || root!=g_usbp.root || g_usbp.active_open_count || g_usbp.opening)
+        return USBP_ERR_IO;
+    uint32_t idx=*(uint32_t *)(root+USBP_ROOT_RMIDX);
+    if (idx!=g_usbp.target_rm_idx || idx>=USBP_RMIDX_COUNT ||
+        *(void **)(root+USBP_ROOT_DEVPATH)!=g_usbp.dev_path ||
+        *(void **)(root+USBP_ROOT_UNMOUNT)!=(void *)usbp_unmount ||
+        *(void **)(root+USBP_ROOT_SETPOWER)!=(void *)usbp_setmediapower ||
+        *(void **)(root+USBP_ROOT_CHECKEXIST)!=(void *)usbp_checkmediaexist)
+        return USBP_ERR_IO;
+    *(void **)(root+USBP_ROOT_DEVPATH)=g_usbp.saved_path;
+    *(void **)(root+USBP_ROOT_SETPOWER)=g_usbp.saved_power;
+    *(void **)(root+USBP_ROOT_CHECKEXIST)=g_usbp.saved_exist;
+    *(void **)(root+USBP_ROOT_UNMOUNT)=g_usbp.saved_unmount;
+    *(uint32_t *)(root+USBP_ROOT_RMIDX)=g_usbp.saved_idx;
+    g_usbp.mounted[idx]=0;
+    ++g_usbp.detaches;
+    g_usbp.root=NULL;
+    return USBP_OK;
+}
+
+uint32_t usbp_setmediapower(void *rootdevctrl, uint32_t on)
+{
+    (void)rootdevctrl; (void)on;
+    return USBP_OK; /* power is owned by the power session, not the slot */
+}
+
+uint32_t usbp_checkmediaexist(void *rootdevctrl)
+{
+    (void)rootdevctrl;
+    if (!g_usbp.enable || !g_usbp.media_online || g_usbp.hw_disconnected)
+        return USBP_ERR_MEDIA_REMOVED;
+    return USBP_OK;
+}
+
+static uint32_t usbp_mount_reserved(void *rootdevctrl, uint32_t flag)
+{
+    if (rootdevctrl) {
+        uint8_t *root = (uint8_t *)rootdevctrl;
+        uint8_t *rdevinfo = *(uint8_t **)(root + USBP_ROOT_DEVINFO);
+        if (rdevinfo) {
+            const char *dev_name = *(const char **)(rdevinfo + 0x08);
+            if (dev_name) {
+                uint32_t rm_idx = usbp_stock.rm_getrmindex(dev_name);
+                if (rm_idx <= 2u && usbp_owns(rm_idx)) {
+                    ++g_usbp.requests;
+                    uint8_t *expected=NULL;
+                    if (!atomic_compare_exchange_strong(&g_usbp.root,&expected,root))
+                        return expected==root && g_usbp.mounted[rm_idx] ? USBP_OK : USBP_ERR_IO;
+                    g_usbp.saved_idx=*(uint32_t *)(root+USBP_ROOT_RMIDX);
+                    g_usbp.saved_path=*(void **)(root+USBP_ROOT_DEVPATH);
+                    g_usbp.saved_unmount=*(void **)(root+USBP_ROOT_UNMOUNT);
+                    g_usbp.saved_power=*(void **)(root+USBP_ROOT_SETPOWER);
+                    g_usbp.saved_exist=*(void **)(root+USBP_ROOT_CHECKEXIST);
+                    char *dst = (char *)g_usbp.dev_path; /* shared: single target slot */
+                    *(uint32_t *)(root + USBP_ROOT_RMIDX) = rm_idx;
+                    *(const char **)(root + USBP_ROOT_DEVPATH) = dst;
+                    *(void **)(root + USBP_ROOT_UNMOUNT) = (void *)&usbp_unmount;
+                    *(void **)(root + USBP_ROOT_SETPOWER) = (void *)&usbp_setmediapower;
+                    *(void **)(root + USBP_ROOT_CHECKEXIST) = (void *)&usbp_checkmediaexist;
+                    g_usbp.mounted[rm_idx] = 1u;
+                    return USBP_OK;
+                }
+            }
+        }
+    }
+    return usbp_stock.orig_rm_mount(rootdevctrl, flag);
+}
+
+uint32_t usbp_rm_mount_hook(void *rootdevctrl, uint32_t flag)
+{
+    ++g_usbp.opening;
+    uint32_t rc=usbp_mount_reserved(rootdevctrl,flag);
+    --g_usbp.opening;
+    return rc;
+}
+
+/* FX30 6.01: generic open installs default_release (197dc); the final
+ * close dispatches release(dev) at 1937c. Count block handles, not clips. */
+static uint32_t usbp_release(void *devctrl)
+{
+    uint8_t *dev = devctrl;
+    if (!dev) return USBP_ERR_IO;
+    uint8_t *root = *(uint8_t **)(dev + USBP_DEV_ROOT);
+    if (!root) return USBP_ERR_IO;
+    uint32_t idx = *(uint32_t *)(root + USBP_ROOT_RMIDX);
+    void **slot = (void **)(dev + USBP_DEV_RELEASE);
+    if (idx >= USBP_RMIDX_COUNT || !g_usbp.open_cnt[idx] || *slot != (void *)usbp_release)
+        return USBP_ERR_IO;
+    uint32_t (*release)(void *) = usbp_stock.default_release;
+    uint32_t rc = release(dev);
+    if (rc || *(int32_t *)(dev + USBP_DEV_FD) != -1) return rc ? rc : USBP_ERR_IO;
+    *slot = usbp_stock.default_release;
+    --g_usbp.open_cnt[idx];
+    ++g_usbp.releases;
+    --g_usbp.active_open_count;
+    return USBP_OK;
+}
+
+static uint32_t usbp_open_reserved(void *devctrl,int *target)
+{
+    if (!devctrl) return usbp_stock.orig_rm_open(devctrl);
+    uint8_t *dev = (uint8_t *)devctrl;
+    uint8_t *root = *(uint8_t **)(dev + USBP_DEV_ROOT);
+    if (!root) return usbp_stock.orig_rm_open(devctrl);
+    uint32_t rm_idx = *(uint32_t *)(root + USBP_ROOT_RMIDX);
+    if (rm_idx > 2u) return usbp_stock.orig_rm_open(devctrl);
+
+    int owned = usbp_owns(rm_idx);
+    if (!owned && root==g_usbp.root) return USBP_ERR_MEDIA_REMOVED;
+    if (!g_usbp.mounted[rm_idx] && !owned)
+        return usbp_stock.orig_rm_open(devctrl);
+    if (!owned) {
+        /* slot was proxy-mounted but ownership meanwhile lost: refuse */
+        g_usbp.mounted[rm_idx] = 0u;
+        return USBP_ERR_MEDIA_REMOVED;
+    }
+
+    *target=1;
+    ++g_usbp.attempts;
+    /* Only the path published by our mount may reach a writable open. */
+    const char *path = *(const char **)(root + USBP_ROOT_DEVPATH);
+    if (path != g_usbp.dev_path || strcmp(path, "/dev/sda") ||
+        !usbp_stock.default_release || *(void **)(dev + USBP_DEV_RELEASE) != usbp_stock.default_release)
+        return USBP_ERR_IO;
+    *(const char **)(dev + USBP_DEV_PATHP) = path;
+
+    int flags=USBP_O_DIRECT | USBP_O_CLOEXEC;
+#if PILOT_USBSSD_EVENT_RO
+    if (root!=g_usbp.root || !g_usbp.mounted[rm_idx]) return USBP_ERR_IO;
+#else
+    flags |= USBP_O_RDWR;
+#endif
+    int fd = usbp_plat->open64(path, flags, 0);
+    if (fd < 0) return USBP_ERR_IO;
+    *(int32_t *)(dev + USBP_DEV_FD) = fd;
+
+    if (usbp_stock.setup_async(devctrl) != 0u)
+        *(void **)(dev + USBP_DEV_ASYNCTAG) = (void *)0;
+
+    uint64_t sec_sz = 0u, sec_cnt = 0u;
+    uint32_t is_ro = 0u;
+    uint32_t sz_rc = usbp_stock.getsizero(devctrl, &sec_sz, &sec_cnt, &is_ro);
+    if (sz_rc != 0u || sec_sz != 512u || !sec_cnt || is_ro ||
+        sec_cnt != g_usbp.sectors || !usbp_owns(rm_idx)) {
+        if (*(void **)(dev + USBP_DEV_ASYNCTAG) != (void *)0)
+            usbp_stock.cleanup_async(devctrl);
+        (void)usbp_plat->close(fd);
+        *(int32_t *)(dev + USBP_DEV_FD) = -1;
+        return sz_rc ? sz_rc : USBP_ERR_IO;
+    }
+
+#if PILOT_USBSSD_EVENT_RO
+    is_ro=1; /* Also enforce at the fd, independent of the reported media flags. */
+#endif
+    usbp_fill_media_id(dev + USBP_DEV_INFO, rm_idx, sec_sz, sec_cnt, is_ro);
+    usbp_stock.updateinfo_supportasync(devctrl);
+
+    /* vtable: keep whatever the generic open pre-installed (stock default
+     * implementations) for the IO path; passthrough in v1. Only the slots
+     * whose FX30 offsets are verified and that need proxy behavior are
+     * touched here in later milestones. */
+    *(uint32_t *)(dev + USBP_DEV_MAXIO) = 0x1000000u; /* 16 MiB unsplit cap */
+    /* Leave driver-private pg_ctl and unverified A7M4 fields untouched. */
+
+    g_usbp.mounted[rm_idx] = 1u;
+    *(void **)(dev + USBP_DEV_RELEASE) = (void *)usbp_release;
+    ++g_usbp.open_cnt[rm_idx];
+    ++g_usbp.active_open_count;
+    return USBP_OK;
+}
+
+uint32_t usbp_rm_open_hook(void *devctrl)
+{
+    ++g_usbp.opening;
+    int target=0;
+    uint32_t rc = usbp_open_reserved(devctrl,&target);
+    if (target && rc) ++g_usbp.failures;
+    --g_usbp.opening;
+    return rc;
+}
+
+uint32_t usbp_rm_reject_hook(const char *dev_name, uint8_t flag)
+{
+    if (dev_name) {
+        uint32_t rm_idx = usbp_stock.rm_getrmindex(dev_name);
+        if (rm_idx <= 2u) {
+            /* Only swallow reject when the SSD actually owns the slot; a
+             * physical card being ejected must still reach stock handling. */
+            if (g_usbp.mounted[rm_idx] ||
+                g_usbp.open_cnt[rm_idx] > 0u) {
+                if (!g_usbp.root) g_usbp.mounted[rm_idx] = 0u;
+                return USBP_OK;
+            }
+        }
+    }
+    return usbp_stock.orig_rm_reject(dev_name, flag);
+}
+
+#endif /* USBSSD_PROXY_IMPL_INC */

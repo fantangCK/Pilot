@@ -1,4 +1,20 @@
-# USB SSD 0.8.0 · FX30 6.01 供电控制权诊断
+# USB SSD · FX30 6.01 持久会话（实验，未验收外录）
+
+基于 [Himpq 和 Pilot 贡献者](https://github.com/Himpq/Pilot)，上游来源见 [NOTICE](../../NOTICE.md)。
+
+**独立的 Slot 2 只读事件实验**：下述组合再加 `PILOT_USBSSD_EVENT_RO=1`，双击提示 `RO event? Again`，代理以只读 fd 打开 SSD 并尝试发送原厂 IN/OUT。只在卡一为 Pilot SD、卡二空且待机时测试。`IN queued` 不是挂载成功；未收到卸载回执时会保持供电。未真机验收，不可录像。详见[事件证据与限制 §11](media-mount-evidence.md)。
+
+2026-12-30：以下仅适用于组合 `PILOT_USBSSD_LAN_RO=1` + `PILOT_USBSSD_POWER_LAB=1`。
+**组合构建不是只读版**：会话对 GPT/exFAT 做只读初筛，但原厂 open 回调可读写整盘。不得用有重要数据的 SSD 验证。
+默认构建未启用代理。`module.json` 的 0.9.0 和历史日志不是该实验的发布凭据。
+
+- Record 双击启停供电会话，非录像键；其他行取消待确认动作。Slot 默认 2，仅停止时可改。
+- Status 刷新读取本地会话。Preflight 的 `Proxy: waiting`、`mounted`、`open` 分别是等待回调、代理接管根对象、块句柄已打开，均不是原厂文件系统就绪或正在录像的证明。
+- Eject 在打开中或有句柄时拒绝。关闭准入后等所有句柄释放及原厂 unmount；若回调不来可一直停在 stopping，不能以超时替代安全弹出。恢复异常显示 `USB recovery required` 并保留互斥，不要重复启停或强行拔盘。
+- WSL：在 pilot 目录运行 `python3 -B tools/usb_offline.py --snapshot`（无私有镜像时去掉参数）。9 个测试程序通过，含模拟安装器故障、mount/open/release/unmount、菜单和只读磁盘测试。没有执行原厂 AArch64 代码。
+- **尚不可部署为外录版**：目标物理槽空闲与录像状态门控、媒体身份字段、原厂插入/卸载通知与完成回执、原厂线程静止条件、挂起/WBI/掉盘恢复均待核实。不能用代理句柄计数推断停录封装完成。下一步先做原厂空槽/插卡/卸载只读对照；确认后再用无重要数据的测试盘检查容量、短片、正常停录、回放及恢复。
+
+## 历史记录：USB SSD 0.8.0 · FX30 6.01 供电控制权诊断
 
 基于 [Himpq 与 Pilot 贡献者](https://github.com/Himpq/Pilot)。0.6.4 已在原厂 USB-LAN 窗口通过 60 秒三次 PS1008 exFAT 只读检查。0.8.0 为观察版，尚未真机验收。
 

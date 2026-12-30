@@ -98,7 +98,7 @@ static int hu_xhci_present(void)
 
 typedef struct {
     UsbPmTxn pm;
-    int pm_done,role_done,flip_done;
+    int pm_done,role_done,flip_done,restore_failed;
     long long ms_pm,ms_role,ms_vbus,ms_flip,ms_disk,ms_read,ms_down;
 } HuTxn;
 
@@ -117,13 +117,13 @@ static void hu_teardown(HuTxn *t)
 {
     long long begin=tick();
     if (t->flip_done) {
-        if (hu_drd_state()==1) (void)USBSSD_HU_FLIP("drd_flip\n");
+        if (hu_drd_state()==1 && USBSSD_HU_FLIP("drd_flip\n")) t->restore_failed=1;
         long long deadline=tick()+3000;
         while (hu_xhci_present() && tick()<deadline) usleep(50000);
         usleep(150000); /* host_exit -> device_init settle, mirrors A7M4 */
     }
-    if (t->role_done) (void)USBSSD_HU_ROLE(HU_ROLE_SINK);
-    if (t->pm_done) (void)pm_txn_restore(&t->pm);
+    if (t->role_done && USBSSD_HU_ROLE(HU_ROLE_SINK)) t->restore_failed=1;
+    if (t->pm_done && pm_txn_restore(&t->pm)) t->restore_failed=1;
     long long end=tick();
     t->ms_down=(begin>=0 && end>=begin) ? end-begin : -1;
 }
@@ -137,6 +137,7 @@ static const char *hu_verify_restore(const UsbSsdStatus *before)
     usbssd_pass(&now);
     usbssd_reconcile(&first,&now);
     if (now.changed) return "restore: rescan";
+    if (!now.vbus_pair || now.vbus!=before->vbus) return "restore: VBUS differs";
     if (now.host_state!=before->host_state) return "restore: role differs";
     if (now.parent_control!=before->parent_control ||
         now.controller_control!=before->controller_control) return "restore: PM differs";
@@ -145,15 +146,6 @@ static const char *hu_verify_restore(const UsbSsdStatus *before)
 
 /* ---- stages ---- */
 
-static const char *hu_fail(HuTxn *t,const char *stage,const char *label)
-{
-    hu_log(stage,label);
-    hu_teardown(t);
-    hu_log("down",label);
-    return label;
-}
-
-/* Wait for PORT1=1 with a consistent latch/readout pair, bounded. */
 static int hu_wait_vbus(long long limit_ms)
 {
     long long start=tick();
@@ -291,7 +283,12 @@ static const char *hu_validate_disk(const UsbSsdStatus *s,unsigned *sectors_io)
     return gpt ? "read: exfat rejected" : bad;
 }
 
-static const char *hu_run(void)
+/* Shared power-up sequence (gate through enumeration). Returns NULL on
+ * success; the HuTxn carries every partial-progress flag so callers can
+ * always reverse with hu_teardown. Replaces the retired one-shot
+ * transaction: the persistent session in usbssd_session.inc is the only
+ * consumer, and it owns validation/teardown policy itself. */
+static const char *hu_power_up(HuTxn *t, UsbSsdStatus *disk)
 {
     /* GATE: the same idle definition as the LAN window, plus a consistent
      * low PORT1. Nothing has been written at this point. */
@@ -309,112 +306,49 @@ static const char *hu_run(void)
     if (before.vbus!=0 || !before.vbus_pair) return "PWR: PORT1 not clear";
     hu_log("gate","ok");
 
-    HuTxn t={0};
     long long t0=tick();
 
     /* S1: runtime-PM wake, parent then child, with live readback. */
-    int rc=pm_txn_begin(&t.pm);
-    if (rc) return hu_fail(&t,"pm","PWR: PM wake failed");
-    t.pm_done=1;
-    t.ms_pm=tick()-t0;
+    if (pm_txn_begin(&t->pm)) { hu_teardown(t); return "PWR: PM wake failed"; }
+    t->pm_done=1;
+    t->ms_pm=tick()-t0;
     hu_log("pm","on");
 
     /* S2: Type-C port role -> DRP/host. rc==0 only means the ioctl was
      * accepted; the VBUS wait below is the actual verification. */
-    rc=USBSSD_HU_ROLE(HU_ROLE_HOST);
-    if (rc) return hu_fail(&t,"role","PWR: role write failed");
-    t.role_done=1;
-    t.ms_role=tick()-t0;
+    if (USBSSD_HU_ROLE(HU_ROLE_HOST)) { hu_teardown(t); return "PWR: role write failed"; }
+    t->role_done=1;
+    t->ms_role=tick()-t0;
     hu_log("role","host");
 
     /* S3: wait for VBUS. Requires the SSD to be plugged in already. */
     int ms=hu_wait_vbus(3500);
-    if (ms<0) return hu_fail(&t,"vbus","PWR: no VBUS");
-    t.ms_vbus=tick()-t0;
+    if (ms<0) { hu_teardown(t); return "PWR: no VBUS"; }
+    t->ms_vbus=tick()-t0;
     hu_log("vbus","up");
 
     /* S4: DWC3 device -> host. Skip the write if somehow already host. */
     int drd=hu_drd_state();
-    if (drd<0) return hu_fail(&t,"drd","PWR: drd unknown");
-    if (!drd && USBSSD_HU_FLIP("drd_flip\n")) return hu_fail(&t,"drd","PWR: flip write failed");
-    t.flip_done=1;
-    t.ms_flip=tick()-t0;
+    if (drd<0) { hu_teardown(t); return "PWR: drd unknown"; }
+    if (!drd && USBSSD_HU_FLIP("drd_flip\n")) { hu_teardown(t); return "PWR: flip write failed"; }
+    t->flip_done=1;
+    t->ms_flip=tick()-t0;
     hu_log("drd","flipped");
 
     /* S5: enumeration. Identity is logged, not whitelisted: any single
      * usb-storage disk is accepted for read-only validation. */
-    UsbSsdStatus disk;
     /* FX30 cold enumeration measured on-device: host init at +0.4s,
      * SuperSpeedPlus link at +1.0s, usb-storage at +1.1s, then the async
      * SCSI probe chain needs several more seconds before /dev/sda exists.
      * 5 s missed it by a margin; 10 s covers the worst first-enumeration. */
-    ms=hu_wait_disk(&disk,10000);
-    if (ms<0) return hu_fail(&t,"disk","PWR: no disk");
-    t.ms_disk=tick()-t0;
+    ms=hu_wait_disk(disk,10000);
+    if (ms<0) { hu_teardown(t); return "PWR: no disk"; }
+    t->ms_disk=tick()-t0;
     char detail[128];
     snprintf(detail,sizeof detail,"%.12s %.20s %llu sectors %.8sMb/s",
-             disk.disk_vendor,disk.disk_model,(unsigned long long)disk.disk_sectors,disk.disk_speed);
+             disk->disk_vendor,disk->disk_model,(unsigned long long)disk->disk_sectors,disk->disk_speed);
     hu_log("disk",detail);
-
-    /* S6: read-only GPT/exFAT validation. */
-    unsigned sectors_io=0;
-    const char *bad=hu_validate_disk(&disk,&sectors_io);
-    t.ms_read=tick()-t0;
-    if (bad) return hu_fail(&t,"read",bad);
-    hu_log("read","gpt+exfat ok");
-
-    /* S7: teardown and restoration check. */
-    hu_teardown(&t);
-    hu_log("down","done");
-    const char *restored=hu_verify_restore(&before);
-    char summary[160];
-    snprintf(summary,sizeof summary,"pm=%lld role=%lld vbus=%lld flip=%lld disk=%lld read=%lld down=%lld sectors=%u",
-             t.ms_pm,t.ms_role,t.ms_vbus,t.ms_flip,t.ms_disk,t.ms_read,t.ms_down,sectors_io);
-    hu_log("timing",summary);
-    if (restored) return "PWR+RD ok; restore?";
-    return "PWR+Host+exFAT OK";
-}
-
-/* ---- menu worker (double-click confirm, detached thread, one-shot result) ---- */
-
-static _Atomic(const char *) hu_progress;
-static const char *hu_pending;
-static long long hu_confirm=-1;
-
-static void *hu_worker(void *unused)
-{
-    (void)unused;
-    hu_pending=hu_run();
-    atomic_store(&hu_progress,NULL);
-    atomic_flag_clear(&g_busy);
     return NULL;
 }
 
-static const char *hostup_click(void)
-{
-    const char *label=atomic_load(&hu_progress);
-    if (label) return label;
-    if (atomic_flag_test_and_set(&g_busy)) return "Busy";
-    long long now=tick();
-    if (hu_pending) {
-        label=hu_pending; hu_pending=NULL;
-    } else if (now<0 || !lan_api.memory_read || !(lan_api.feature_flags&PILOT_FEATURE_APPFW_MEMORY)) {
-        hu_confirm=-1; label="Need AP reader";
-    } else if (hu_confirm<0 || now<hu_confirm || now-hu_confirm>8000) {
-        hu_confirm=now; label="PWR test? Again";
-    } else {
-        hu_confirm=-1;
-        SsdReply reply={0};
-        if (photo_attached() || usbssd_query(&reply)!=-ENOENT) label="Check SSD owner";
-        else {
-            atomic_store(&hu_progress,"PWR: running");
-            int err=usb_start_worker(hu_worker);
-            if (!err) return "PWR: running";
-            atomic_store(&hu_progress,NULL);
-            label="PWR unavailable";
-        }
-    }
-    atomic_flag_clear(&g_busy);
-    return label;
-}
 #endif /* PILOT_USBSSD_POWER_LAB && PILOT_USBSSD_LAN_RO */

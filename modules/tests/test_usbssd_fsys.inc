@@ -3,6 +3,12 @@ static void test_fsys(void)
 {
     uint64_t a[64]={0}, b[64]={0};
     const uint64_t drive=0x12345000;
+    assert(usbssd_fsys_slot(a,b,1)==0);
+    a[27]=b[27]=drive;
+    assert(usbssd_fsys_slot(a,b,1)<0);
+    a[3]=b[3]=drive;
+    assert(usbssd_fsys_slot(a,b,1)=='D');
+    a[27]=b[27]=a[3]=b[3]=0;
     for (int i=0;i<4;i++) {
         char disk[]="sda", dev[16]; disk[2]+=i;
         snprintf(dev,sizeof dev,"8:%d",16*i);
