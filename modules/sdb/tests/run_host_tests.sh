@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Host-side checks for the A7 C II SDB port.  No camera, Wi-Fi or sysroot
+# Host-side checks for A7 C II and FX30 SDB targets.  No camera, Wi-Fi or sysroot
 # needed: the startup gate is compiled with SDB_HOST_TEST and the stack/socket
 # constructors are wrapped so no socket or worker thread can escape.
 set -euo pipefail
@@ -7,13 +7,18 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 MODULE_DIR="$ROOT/modules/sdb"
 CC="${HOST_CC:-gcc}"
+case "${PILOT_MODEL:-a7c2}" in
+    a7c2) model_flag=-DPILOT_MODEL_A7C2 ;;
+    fx30) model_flag=-DPILOT_MODEL_FX30 ;;
+    *) echo "Expected PILOT_MODEL=a7c2 or fx30" >&2; exit 2 ;;
+esac
 TMP="$(mktemp -d /tmp/pilot-sdb-tests.XXXXXX)"
 trap 'rm -rf "$TMP"' EXIT
 
 echo "host compiler: $($CC --version | head -1)"
 
 "$CC" -std=c11 -O2 -g -Wall -Wextra -Werror \
-    -DPILOT_MODEL_A7C2 \
+    "$model_flag" \
     -I"$ROOT/sdk" -I"$ROOT/patch" -I"$ROOT/modules/menu_ui" \
     -I"$ROOT/tools/runtime" -I"$MODULE_DIR" \
     "$MODULE_DIR/tests/test_sdb_startup_gate.c" \
@@ -43,14 +48,14 @@ done
 echo "SDB host startup gate: ${#SCENARIOS[@]}/${#SCENARIOS[@]} passed"
 
 "$CC" -std=c11 -O2 -g -Wall -Wextra -Werror \
-    -DPILOT_MODEL_A7C2 \
+    "$model_flag" \
     -I"$ROOT/sdk" -I"$ROOT/patch" -I"$ROOT/tools/runtime" -I"$MODULE_DIR" \
     "$MODULE_DIR/tests/test_wifi_adapter.c" \
     -pthread -ldl -o "$TMP/test_wifi_adapter"
 "$TMP/test_wifi_adapter"
 
 "$CC" -std=c11 -O2 -g -Wall -Wextra -Werror \
-    -DPILOT_MODEL_A7C2 \
+    "$model_flag" \
     -I"$ROOT/sdk" -I"$ROOT/patch" -I"$ROOT/modules/menu_ui" \
     -I"$ROOT/tools/runtime" -I"$MODULE_DIR" \
     "$MODULE_DIR/tests/test_sdb_restart.c" \

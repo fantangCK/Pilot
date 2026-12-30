@@ -2,14 +2,14 @@
 # SPDX-FileCopyrightText: 2026 Himpq and Pilot contributors
 # SPDX-License-Identifier: MIT
 # Pilot: https://github.com/Himpq/Pilot
-# Build pilot_sdb for Sony ILCE-6700 2.00 and ILCE-7CM2 (A7 C II) 2.01.
+# Build pilot_sdb for Sony ILCE-6700 2.00, ILCE-7CM2 (A7 C II) 2.01 and ILME-FX30 6.01.
 #
 #   bash modules/sdb/build.sh                         # a6700 -> build/pilot_sdb.so
 #   PILOT_MODEL=a7c2 bash modules/sdb/build.sh        # a7c2  -> build/pilot_sdb_a7c2.so
-#   PILOT_MODEL=all bash modules/sdb/build.sh         # both default artifacts
+#   PILOT_MODEL=all bash modules/sdb/build.sh         # all three artifacts
 #   PILOT_MODEL=a7c2 bash modules/sdb/build.sh /path/to/pilot_sdb_a7c2.so
 #
-# Set PILOT_SYSROOT (or model-specific PILOT_A6700_SYSROOT / PILOT_A7C2_SYSROOT)
+# Set PILOT_SYSROOT (or model-specific PILOT_A6700_SYSROOT / PILOT_A7C2_SYSROOT / PILOT_FX30_SYSROOT)
 # and optionally PILOT_CC for the cross toolchain.
 set -euo pipefail
 
@@ -50,8 +50,14 @@ build_one() {
             default_out="$BUILD_DIR/pilot_sdb_a7c2.so"
             sysroot="${PILOT_SYSROOT:-${PILOT_A7C2_SYSROOT:-/opt/a7c2-sysroot}}"
             ;;
+        fx30)
+            model_flags=(-DPILOT_MODEL_FX30)
+            model_sym="pilot_module_model_fx30"
+            default_out="$BUILD_DIR/pilot_sdb_fx30.so"
+            sysroot="${PILOT_SYSROOT:-${PILOT_FX30_SYSROOT:-/opt/fx30-sysroot}}"
+            ;;
         *)
-            echo "Unsupported PILOT_MODEL=$model (expected a6700, a7c2, or all)" >&2
+            echo "Unsupported PILOT_MODEL=$model (expected a6700, a7c2, fx30, or all)" >&2
             exit 1
             ;;
     esac
@@ -131,6 +137,7 @@ if [ "$MODEL" = "all" ]; then
     fi
     build_one a6700
     build_one a7c2
+    build_one fx30
 else
     build_one "$MODEL" "$OUT_ARG"
 fi

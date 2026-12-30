@@ -14,7 +14,8 @@
  *   5. Non-blocking background worker (`pthread`) + optional CP capability probe
  */
 
-#define _GNU_SOURCE
+/* GNU extensions redirect strtol to __isoc23_strtol on recent glibc headers. */
+#define _POSIX_C_SOURCE 200809L
 #include "pilot_compat.h"
 #include "pilot_mod_util.h"
 #include "pilot_sdk.h"

@@ -3,7 +3,9 @@
 import argparse
 import hashlib
 import json
+import os
 import re
+import subprocess
 from pathlib import Path
 
 INDEX = Path(__file__).resolve().parents[1] / "modules/modules.json"
@@ -31,6 +33,35 @@ def inspect_module(data, module_id):
             "sha256": hashlib.sha256(data).hexdigest()}
 
 
+def verify_target(report, model):
+    """Check GNU readelf output for a model-tagged Pilot module."""
+    if re.search(r"\(TEXTREL\)|\(FLAGS\)[^\n]*\bTEXTREL\b", report):
+        raise ValueError("unexpected TEXTREL in module")
+
+    exports = {}
+    for line in report.splitlines():
+        # Num: Value Size Type Bind Vis Ndx Name (only --dyn-syms, not .symtab)
+        fields = line.split()
+        if (len(fields) >= 8 and fields[4] in ("GLOBAL", "WEAK") and
+                fields[5] in ("DEFAULT", "PROTECTED") and fields[6] != "UND"):
+            exports[fields[7].split("@@")[0]] = fields[3]
+    if exports.get("pilot_module_init") != "FUNC":
+        raise ValueError("missing pilot_module_init function export")
+    markers = {name for name in exports if name.startswith("pilot_module_model_")}
+    if markers != {f"pilot_module_model_{model}"}:
+        raise ValueError(f"expected only the {model} model marker, got {sorted(markers)}")
+
+    # Conservative FX30 6.01 build baseline, not a claim about libc's version.
+    # Check version requirements, not strings embedded in the module's data.
+    if model == "fx30":
+        needs = report.partition("Version needs section")[2]
+        versions = set(re.findall(r"\bName:\s+(GLIBC_\S+)", needs))
+        unsupported = sorted(versions - {"GLIBC_2.17"})
+        if unsupported:
+            raise ValueError(f"FX30 requires the GLIBC_2.17 baseline; found {unsupported}. "
+                             "Check the target sysroot and toolchain headers.")
+
+
 def verify_release(info, filename, tag, index):
     name = info["id"]
     expected = name.replace("_", "-") + "-v" + info["version"]
@@ -52,12 +83,22 @@ def main():
     parser.add_argument("module_id")
     parser.add_argument("artifact", type=Path)
     parser.add_argument("--index", type=Path, default=INDEX)
+    parser.add_argument("--model", choices=("a6700", "a7c2", "fx30"),
+                        help="check target exports and runtime requirements with GNU readelf")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--release-tag")
     mode.add_argument("--inspect", action="store_true")
     args = parser.parse_args()
     try:
         info = inspect_module(args.artifact.read_bytes(), args.module_id)
+        if args.model:
+            result = subprocess.run(
+                ["readelf", "--wide", "--dyn-syms", "--dynamic", "--version-info",
+                 str(args.artifact.resolve())], env=dict(os.environ, LC_ALL="C"),
+                capture_output=True, text=True, errors="replace")
+            if result.returncode or result.stderr:
+                raise ValueError(f"readelf: {result.stderr.strip() or 'inspection failed'}")
+            verify_target(result.stdout, args.model)
         print(json.dumps(info))
         if not args.inspect:
             index = json.loads(args.index.read_text(encoding="utf-8-sig"))

@@ -1,0 +1,9 @@
+{
+  "name": "fx30_thermal",
+  "description": "FX30 6.01: read CMOS temperature and manually request still-mode cooling (experimental)",
+  "version": "0.1.0-test.1",
+  "abi": 2,
+  "devices": ["fx30"],
+  "modules": ["pilot_fx30_thermal.so"],
+  "requires": ["pilot_menu_ui.so"]
+}

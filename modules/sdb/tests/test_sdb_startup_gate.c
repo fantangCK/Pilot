@@ -62,6 +62,10 @@ void sdb_host_test_on_reboot(void)
 
 int main(int argc, char **argv)
 {
+#ifdef PILOT_MODEL_FX30
+    assert(strcmp(SDB_MODEL_ID, "ILME-FX30") == 0);
+    assert(strcmp(PILOT_MODEL_ID, "fx30") == 0);
+#endif
     static char oversized[1100];
     static char long_token[200];
     assert(argc == 2);

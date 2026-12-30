@@ -23,6 +23,14 @@ PILOT_MODEL=all  PILOT_SYSROOT=/path/to/target/sysroot bash modules/sample/build
 
 `build.sh` automatically checks ELF64 AArch64 headers, zero `TEXTREL`, exported `pilot_module_init` + `pilot_module_model_<id>`, and validates `@PILOT_META@` with `tools/verify_module_release.py`.
 
+The sample is staged beside its destination and replaces the previous file only after verification. For FX30 firmware 6.01 the build conservatively allows only `GLIBC_2.17` among versioned GLIBC imports. This is a build policy, not the installed libc version. If you see `GLIBC_2.34` or newer, check that the toolchain headers and libraries match your target.
+
+To repeat the target checks on an existing build (requires GNU `readelf`):
+
+```sh
+python3 tools/verify_module_release.py sample build/pilot_sample_fx30.so --inspect --model fx30
+```
+
 ## Host Test
 
 ```sh
