@@ -40,6 +40,11 @@ case "$name" in
       0) ;;
       1) flags+=(-DPILOT_PHOTO_TRACE=1 -Wl,-z,nodelete) ;;
       *) echo 'PILOT_PHOTO_TRACE must be 0 or 1' >&2; exit 2 ;;
+    esac
+    case ${PILOT_PHOTO_EXPOSURE:-0} in
+      0) ;;
+      1) flags+=(-DPILOT_PHOTO_EXPOSURE=1 -Wl,-z,nodelete) ;;
+      *) echo 'PILOT_PHOTO_EXPOSURE must be 0 or 1' >&2; exit 2 ;;
     esac ;;
   checks|playback|monitor|menu_layout|sigma_ui) libs=(-l:libpthread.so.0) ;;
   burst|cardspeed)

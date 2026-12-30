@@ -3,6 +3,10 @@
 static uint64_t attach_raw(FxRawIo io,void *user,FxShift *shift)
 {
     pthread_mutex_lock(&lock);
+#ifdef PILOT_PHOTO_EXPOSURE
+    pthread_mutex_unlock(&lock);
+    return 0;
+#endif
     uint64_t id=0;
     if(!writer && !session && !enabled && !writing && !stopping && generation!=UINT64_MAX) {
         memset(&raw,0,sizeof raw);

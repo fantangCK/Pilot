@@ -1,5 +1,18 @@
 # FX30 预拍摄：电平提供方接线
 
+## S1 单次试拍（FX30 6.01，独立实验构建）
+
+基于 [Himpq 与 Pilot 贡献者](https://github.com/Himpq/Pilot)，见 [NOTICE](../../NOTICE.md) 和 [LICENSE](../../LICENSE)。仅 `PILOT_PHOTO_EXPOSURE=1 bash pilot/modules/precapture/build.sh <输出路径>` 编入 [试拍实现](still_exposure.inc)，与 `PILOT_PHOTO_TRACE=1` 互斥。普通构建不启用。**此实验会请求原厂拍照并正常写卡，松开不删除照片。不是 RAW 留帧、预拍成片或 v6。** 不修改固件、PDT、CP 或按键映射。试拍构建拒绝外部 RAW / 编码提供方绑定。
+
+1. 备份卡上 `sd:/pilot/pilot_precapture.so` 和 `sd:/pilot/SHA256SUMS`，替换同名 SO，只更新清单对应行。`sd:/pilot/modules/pilot_precapture/` 是模块数据目录，不是 SO 所在目录。重新加载后，`pilot/log.txt` 应有 `S1TEST READY v5.1.1`。不要在写卡中换卡、断电或热换 SO。
+2. 选择照片、单张、电子快门，关闭定时、间隔、包围及遥控；使用有空间的测试卡，建议手动对焦、短曝光、压缩 RAW+JPEG。记下最后一张编号。不要用 Hi+。
+3. 在「照片功能 → 预拍摄状态」看到 `S1 TEST > SD` 后按确认，出现 `WRITE SD? OK AGAIN`，隔约 1 秒再确认（0.6–8 秒内）。看到 `RELEASE & EXIT MENU` 后完全松开快门，用 MENU/返回退出，不要用快门退菜单。取景恢复后保持松开约 1 秒，再仅半按 1 秒，松开，不要全按。程序须观察连续松开 300 ms、实时取景与拍摄许可，并通过预检，才接受新的半按。待命后最多 15 秒，双确认后总计最多 20 秒；启动前再次点状态可取消。每次加载至多发一对请求，绝不自动重试或恢复武装。
+4. 等写卡灯灭后检查回放及卡上的新文件。`S1TEST WATCH` 在结束后记录最后采样时间、预检完成时间（均相对确认，微秒）、半按时长、最大轮询间隔及最后采样的 LOCK/CAP。`POLL GAP` 为间隔超过 200 ms，`SHORT HALF` 为半按未满 120 ms 即松开。`S1TEST BLOCK` 是触发前拒绝及原因；`PAIR_RETURNED` 只表示两次调用均已返回。`seq_before/after` 是 SeqID/ContCnt/ExpCnt，`raw_after` 是累计分配/释放，不代表照片数；`cap`、`pc`、`gaps` 仅采自请求返回后，不能排除请求期间的物理全按。`idle=0` 或机身异常时停止实验，等写卡结束后正常关机，恢复备份 SO 和原校验行。
+
+原厂依据：6.01 原件 AP `1d17a6c` / `1d1fb94` 两个调用块通过 `27674a0` 构造单指针模型句柄，`28221f4` 以 `bool, CAM_S2_TRIGGER_PC=3` 进入带模型锁的调用，`27674b0` 析构。`2821d24` 设置 S2 和来源，`273da1c` 排队 `5e`；`2c36a9c` 构造时才读取 S2 及 acquire_id，`2dcd404` 分发。试拍不直接拼包、不改模型单元。启动前检查原件代码指纹、双读 AP、CP 的机身 S1 来源和空闲队列。稳定 S1 达 120 ms 后调用按下，目标间隔 220 ms，随后调用松开，不以拍摄中 STBY 判据阻断松开。调用可能被机身拒绝、阻塞或因调度错过；不是硬实时保证。
+
+[原件回放](../../tools/photo_cp_replay.py) `--device pilot/local/firmware/device/fx30_601/files/cp/cpapp-b.bin --stock-ap qemu/firmware/rootfs/usr/lib/appFw.so` 在顺序调度假设下得到来源 8 的 `4038/4039`。锁、通知、分配、异步调度和传输不是实机运行。 [host 用例](../tests/test_exposure.c) 以替身代替拍摄调用。**真机仍需验证工作线程的模型调用、原厂仲裁与实际文件。**
+
 ## Hi+ 压缩 RAW+JPEG：本地控制器，尚未接入机身
 
 [自建 Timeshift 队列](still-shift.md) 现在编入 `pilot_precapture.so`，通过 `pilot_precapture_shift_attach_v1` 接受同进程提供方，管理主图读完、选片、回收和开发交接。全按提交与松开停拍分离。**没有机身曝光及独占 RAW 提供方，模块默认不启用预拍。** 本地回放不能证明真机出片。

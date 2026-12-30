@@ -72,6 +72,73 @@ def logical_sources(ap):
     return packets, senders.pop()
 
 
+def check_model_shutter(ap, packets):
+    """Replay the FX30 PC shutter call sites through the stock model.
+
+    Locks/logging, notifications, allocation and the scheduler are stand-ins.
+    Dispatch each queued 5e before the next edge; this ordering is NOT proven
+    on the body. No OSAL calls, memory patches or device access.
+    """
+    from unicorn import UC_HOOK_CODE
+    from unicorn.arm64_const import UC_ARM64_REG_X29
+    cpu = Uc(UC_ARCH_ARM64, UC_MODE_ARM)
+    # Only restore executable pages used by these original instruction spans.
+    for page in (0x1d17000, 0x1d1f000, 0x2767000, 0x2821000, 0x2822000,
+                 0x2762000, 0x27c4000, 0x292f000, 0x2930000, 0x2932000,
+                 0x2935000, 0x2938000, 0x2947000, 0x2a4e000, 0x273d000, 0x271a000,
+                 0x2c36000, 0x2dcd000, 0x2dd8000, 0x2e35000, 0x2e36000, 0x3978000):
+        cpu.mem_map(page, 4096, UC_PROT_READ | UC_PROT_EXEC)
+        cpu.mem_write(page, ap[page:page+4096])
+    for page in (0x8220000, 0x822a000, 0x822b000, 0x822e000, 0x8230000,
+                 0x831e000, 0x831f000, 0x8320000, 0x8369000, 0x4776000, PARAM):
+        cpu.mem_map(page, 4096, UC_PROT_READ | UC_PROT_WRITE)
+    write, read = cpu.mem_write, cpu.mem_read
+    setreg, reg = cpu.reg_write, cpu.reg_read
+    write(0x822ad98, pack('<I', 2))  # still mode
+    write(0x82309cc, pack('<I', 1))  # EE running
+    write(0x8220020, b'\x01')         # sequence manager available
+    write(0x822b294, pack('<I', 123))  # fixture acquire_id
+    write(0x4776a80, pack('<Q', 0x46f78c8))
+    obj, request, instance = PARAM+32, PARAM+128, PARAM+512
+    # Skip only identified calls. Unexpected control flow must fail.
+    skip = {0x2822244, 0x282224c, 0x2822254, 0x282217c, 0x28221b8,
+            0x2821d4c, 0x27c49e8, 0x2821d6c, 0x27c4a3c, 0x2821da8,
+            0x2821db0, 0x2821db8, 0x2821dc0, 0x273da4c, 0x273da5c,
+            0x2c36ab0, 0x2c36adc, 0x2c36b3c, 0x2dcd44c, 0x2dcd480,
+            0x2dcd500, 0x2dd87c0, 0x2dd8800, 0x2e35fdc}
+
+    def stub(_, pc, size, data):
+        if pc in (0x271ad84, 0x2c36ad0):
+            setreg(UC_ARM64_REG_X0, request if pc == 0x271ad84 else SEQ)
+        elif pc not in skip:
+            return
+        setreg(UC_ARM64_REG_PC, pc+4)
+
+    cpu.hook_add(UC_HOOK_CODE, stub)
+    def run(start, stop):
+        setreg(UC_ARM64_REG_SP, PARAM+4096)
+        cpu.ctl_flush_tb()
+        cpu.emu_start(start, stop, count=600)
+        check(reg(UC_ARM64_REG_PC), stop)
+
+    for down, site, cmd in ((1, 0x1d17a6c, 0x4038), (0, 0x1d1fb94, 0x4039)):
+        setreg(UC_ARM64_REG_X29, PARAM)
+        setreg(UC_ARM64_REG_X19, obj)
+        run(site, 0x273da78)
+        check(read(0x822aecc, 1), bytes([down]))
+        check(unpack('<I', read(0x822aeb8, 4))[0], 3)
+        check(unpack('<IIQIB', read(request, 21)), (0x5e, 1, 0, 3, 1))
+        write(instance+8, bytes(read(request, 4)))
+        setreg(UC_ARM64_REG_X0, instance)
+        setreg(UC_ARM64_REG_X1, request+16)
+        run(0x2c36a9c, 0x2c36b48)
+        check(unpack('<Q', read(instance, 8))[0], 0x46f78d8)
+        setreg(UC_ARM64_REG_X0, instance)
+        run(0x2dcd404, 0x2e35fec if down else 0x2e35e68)
+        check(bytes(read(reg(UC_ARM64_REG_X29)+0x40, 16)), packets[8][cmd])
+    print('AP PC model: paired caller -> 5e -> original constructor -> source 8 START/END (ordered fixture)')
+
+
 def check_group(ap, seal, prepared, review):
     """Feed the CP packet to the stock AP normal counter, without any MPR call."""
     from photo_ap_static import STOCK as AP_STOCK
@@ -256,6 +323,7 @@ def replay(image, ap=None, *, device=False):
         # Do not confuse a theoretical tie with reachability. In the
         # body-mapped fixture the CP receiver checks mapping BEFORE selection.
         packets, sender = logical_sources(ap)
+        check_model_shutter(ap, packets)
         print(f'AP 4038/4039: destination 90040193, osal_set_msg_src {sender:08x}')
         manager = STATE + 0x1000
         mapping = manager + 0x158

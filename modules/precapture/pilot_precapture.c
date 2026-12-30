@@ -93,6 +93,13 @@ enum { RAW_CHOICES=sizeof durations/sizeof *durations };
 _Static_assert(RAW_CHOICES==sizeof duration_ms/sizeof *duration_ms,"duration choices");
 _Static_assert(RAW_CHOICES==sizeof frame_limits/sizeof *frame_limits,"frame choices");
 _Static_assert(SLOTS==sizeof ((FxRawBatch *)0)->frames/sizeof(FxRawExposure),"RAW batch capacity");
+#ifdef PILOT_PHOTO_EXPOSURE
+#ifdef PILOT_PHOTO_TRACE
+#error "Choose either the S1 exposure test or the passive v5 trace"
+#endif
+static void shot_menu(PilotUiOption *);
+static void shot_cancel_locked(void);
+#endif
 static void change(PilotUiOption *,void *);
 static PilotUiOption options[]={
     {.label="Pre-Capture",.kind=PILOT_UI_OPT_BOOL,.on_change=change},
@@ -130,6 +137,10 @@ static void cancel(void)
 static void change(PilotUiOption *o,void *unused)
 {
     (void)unused;
+#ifdef PILOT_PHOTO_EXPOSURE
+    shot_menu(o);
+    return;
+#endif
     static char text[40];
     FxMovieRec state=FX_MOVIE_UNKNOWN;
     FxPhotoAp ap;
@@ -210,6 +221,9 @@ static int bind_sink(FxPhotoWriter fn,int dirfd)
 {
     pthread_mutex_lock(&lock);
     int ok=!writing && !session;
+#ifdef PILOT_PHOTO_EXPOSURE
+    ok=0; /* Lab build has exclusive use of the shutter. */
+#endif
     if(ok) {
         cancel();
         if(directory>=0) close(directory);
@@ -236,6 +250,9 @@ int pilot_precapture_bind_dir_v1(int dirfd)
 void pilot_precapture_cancel_v1(void)
 {
     pthread_mutex_lock(&lock);
+#ifdef PILOT_PHOTO_EXPOSURE
+    shot_cancel_locked();
+#endif
     cancel();
     pthread_mutex_unlock(&lock);
 }
@@ -537,6 +554,9 @@ int pilot_precapture_status_v1(FxPreStatus *out)
     return 1;
 }
 #include "still_raw.inc"
+#ifdef PILOT_PHOTO_EXPOSURE
+#include "still_exposure.inc"
+#endif
 
 #ifdef PILOT_PHOTO_TRACE
 #include "still_card_trace.inc"
@@ -545,11 +565,17 @@ int pilot_precapture_status_v1(FxPreStatus *out)
 FX_PUBLIC PilotStatus pilot_module_init(const PilotApi *api)
 {
     if(!api || api->abi_version<PILOT_ABI_VERSION || api->struct_size<sizeof *api) return PILOT_STATUS_INVALID_ARGUMENT;
+#ifdef PILOT_PHOTO_EXPOSURE
+    if(camera.abi_version || !api->log || !api->log->print) return PILOT_STATUS_UNSUPPORTED;
+    options[2].action_text="S1 TEST > SD";
+#endif
     camera=*api;
     appfw_base=fx_photo_appfw_base();
     PilotStatus rc=pilot_ui_register_options("pilot_precapture.so",options,3);
 #ifdef PILOT_PHOTO_TRACE
     if(rc==PILOT_STATUS_OK) card_trace_start();
+#elif defined(PILOT_PHOTO_EXPOSURE)
+    if(rc==PILOT_STATUS_OK) camera.log->print("S1TEST READY v5.1.1 single-shot lab; off until confirmed");
 #endif
     return rc;
 }
