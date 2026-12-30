@@ -47,6 +47,14 @@ if [ -z "$pilot_version_string" ]; then
 fi
 pilot_version_define="-DPILOT_VERSION_STRING=\"$pilot_version_string\""
 pilot_extra_cflags=()
+pilot_extra_ldflags=()
+if [[ $pilot_model == fx30 && ${PILOT_FX30_BOOT_HOOKS:-0} == 1 ]]; then
+    pilot_extra_cflags+=(-DPILOT_FX30_BOOT_HOOKS=1 -Oz -flto -fno-ident)
+    # libgcc helpers can still supply unwind records despite -fno-unwind-tables.
+    echo 'SECTIONS { /DISCARD/ : { *(.eh_frame) } } INSERT AFTER .rodata;' > "$pilot_build/compact.ld"
+    pilot_extra_ldflags+=(-mno-outline-atomics -fno-ident -Wl,--build-id=none,--no-eh-frame-hdr
+                          "-Wl,-T,$pilot_build/compact.ld")
+fi
 if [ "${PILOT_ENABLE_EARLY_DEBUG:-0}" = "1" ]; then
     pilot_extra_cflags+=(-DPILOT_ENABLE_EARLY_DEBUG=1)
 fi
@@ -76,7 +84,7 @@ for pilot_input in \
 done
 
 # Keep all model DSOs well within the 64 KiB staging limit.
-link_flags=(-Wl,--gc-sections -Wl,-s -Wl,-z,max-page-size=4096 -Wl,-z,common-page-size=4096)
+link_flags=("${pilot_extra_ldflags[@]}" -Wl,--gc-sections -Wl,-s -Wl,-z,max-page-size=4096 -Wl,-z,common-page-size=4096)
 mkdir -p "$(dirname "$pilot_output")"
 "$pilot_cc" --sysroot="$pilot_sysroot" -shared -nostdlib "${link_flags[@]}" \
     -Wl,-soname,"$pilot_soname" -Wl,--no-undefined -Wl,--no-as-needed \

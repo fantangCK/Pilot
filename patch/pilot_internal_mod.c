@@ -237,7 +237,7 @@ size_t pilot_internal_load_manifest(struct pilot_internal_entry *entries, size_t
         char ver[32] = {0};
         unsigned long long sz = 0;
         unsigned long long hv = 0;
-        if (sscanf(line, "%64s %31s %llu %llx", name, ver, &sz, &hv) == 4 &&
+        if (pilot_scan(line, "%64s %31s %llu %llx", name, ver, &sz, &hv) == 4 &&
             valid_mod_name(name)) {
             struct pilot_internal_entry *e = &entries[count++];
             memset(e, 0, sizeof(*e));
