@@ -199,17 +199,42 @@ drain:
     /* Time alone is not a close receipt. Hold power while references drain. */
     g_ses.state=USBSES_STOPPING;
 #if PILOT_USBSSD_EVENT_RO
-    if (ses_announced) {
-        /* Post OUT even on error: a yanked disk IS a media removal and
-         * stock must see it or the slot stays claimed forever. Other
-         * errors keep the conservative recovery path. */
-        if (!ses_event_remove() || (err && !g_usbp.hw_disconnected)) {
-            g_usbp.media_online=0;
-            ses_proxy_log();
-            ses_log("recovery",err ? err : "OUT unconfirmed; holding power");
-            g_ses.state=USBSES_RECOVERY;
-            return NULL;
+    if (ses_announced && g_usbp.hw_disconnected) {
+        /* Yanked disk: stock still owns slot 2 and only accepts the
+         * removal event once the movie pipeline is back at STBY. The
+         * recorder/playback aborts on its own when IO hits the dead
+         * fd; retry OUT and wait for release so eject completes by
+         * itself. Bounded wait, then USB power is restored anyway —
+         * the dead card claim stays stock's to resolve. */
+        g_ses.state=USBSES_RECOVERY;
+        ses_log("recovery","disk lost; awaiting movie idle");
+        int released=0;
+        for (unsigned i=0;i<1500;i++) {          /* ~5 min bound */
+            usleep(200000);
+            if (!g_usbp.root && !ses_media_busy()) { released=1; break; }
+            if (ses_announced && ses_event_remove()) { released=1; break; }
         }
+        if (ses_announced) {
+            /* Stock released on its own before our OUT: queue the
+             * removal edge anyway so detector state and the announced
+             * flag match for the next session. */
+            uintptr_t base=ses_event_base();
+            if (base) (void)ses_event_post((SesSend)(base+0x2eafe34),0);
+        }
+        if (!released) {
+            ses_log("recovery","release timeout; restoring USB anyway");
+            g_usbp.media_online=0;
+            g_usbp.enable=0;
+            ses_proxy_log();
+            goto down;
+        }
+    } else if (ses_announced &&
+               (!ses_event_remove() || (err && !g_usbp.hw_disconnected))) {
+        g_usbp.media_online=0;
+        ses_proxy_log();
+        ses_log("recovery",err ? err : "OUT unconfirmed; holding power");
+        g_ses.state=USBSES_RECOVERY;
+        return NULL;
     }
 #endif
     g_usbp.media_online=0;
