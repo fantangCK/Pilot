@@ -86,7 +86,8 @@ typedef struct {
     _Atomic uint32_t pg_calls, pg_errs, pg_cmd_mask, pg_last_rc;
     _Atomic uintptr_t um_caller, rl_caller; /* return addresses for forensics */
     uintptr_t setpgtype_dflt;  /* libMediaCommon base + 0x25d60, set by installer */
-    _Atomic uintptr_t rl_f7f8, rl_f768, rl_f134; /* dev fields at release */
+    _Atomic uintptr_t rl_f7f8, rl_f768;
+    _Atomic uint32_t rl_f134; /* dev+0x134 is a 32-bit field */
     /* v8 video-crash forensics: saved vtable originals + per-op counters */
     void *vt_orig_areadv, *vt_orig_awritev, *vt_orig_aflush;
     void *vt_orig_setpgtype, *vt_orig_suspend, *vt_orig_pgctl, *vt_orig_upstatus;

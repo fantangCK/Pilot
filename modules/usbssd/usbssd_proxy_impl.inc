@@ -162,7 +162,7 @@ static uint32_t usbp_release(void *devctrl)
     if (dev) {
         __atomic_store_n(&g_usbp.rl_f7f8,*(uintptr_t *)(dev+0x7f0),__ATOMIC_RELAXED);
         __atomic_store_n(&g_usbp.rl_f768,*(uintptr_t *)(dev+0x768),__ATOMIC_RELAXED);
-        __atomic_store_n(&g_usbp.rl_f134,*(uintptr_t *)(dev+0x134),__ATOMIC_RELAXED);
+        __atomic_store_n(&g_usbp.rl_f134,*(uint32_t *)(dev+0x134),__ATOMIC_RELAXED);
     }
     if (!dev) return USBP_ERR_IO;
     uint8_t *root = *(uint8_t **)(dev + USBP_DEV_ROOT);
@@ -351,6 +351,11 @@ uint32_t usbp_rm_open_hook(void *devctrl)
 
 uint32_t usbp_rm_reject_hook(const char *dev_name, uint8_t flag)
 {
+    /* Hot-unplug: the session worker sets hw_disconnected before posting
+     * the OUT event, so a reject arriving now is the legitimate removal
+     * path — swallowing it would leave the slot claimed forever. */
+    if (g_usbp.hw_disconnected)
+        return usbp_stock.orig_rm_reject(dev_name, flag);
     if (dev_name) {
         uint32_t rm_idx = usbp_stock.rm_getrmindex(dev_name);
         if (rm_idx <= 2u) {
@@ -371,6 +376,8 @@ uint32_t usbp_rm_reject_hook(const char *dev_name, uint8_t flag)
  * Same ownership rule: swallow only while the SSD owns the slot. */
 uint32_t usbp_drv_reject_hook(const char *dev_name, uint8_t flag)
 {
+    if (g_usbp.hw_disconnected)
+        return usbp_stock.orig_drv_reject(dev_name, flag);
     if (dev_name) {
         uint32_t rm_idx = usbp_stock.rm_getrmindex(dev_name);
         if (rm_idx <= 2u &&

@@ -199,12 +199,17 @@ drain:
     /* Time alone is not a close receipt. Hold power while references drain. */
     g_ses.state=USBSES_STOPPING;
 #if PILOT_USBSSD_EVENT_RO
-    if (ses_announced && (err || !ses_event_remove())) {
-        g_usbp.media_online=0;
-        ses_proxy_log();
-        ses_log("recovery",err ? err : "OUT unconfirmed; holding power");
-        g_ses.state=USBSES_RECOVERY;
-        return NULL;
+    if (ses_announced) {
+        /* Post OUT even on error: a yanked disk IS a media removal and
+         * stock must see it or the slot stays claimed forever. Other
+         * errors keep the conservative recovery path. */
+        if (!ses_event_remove() || (err && !g_usbp.hw_disconnected)) {
+            g_usbp.media_online=0;
+            ses_proxy_log();
+            ses_log("recovery",err ? err : "OUT unconfirmed; holding power");
+            g_ses.state=USBSES_RECOVERY;
+            return NULL;
+        }
     }
 #endif
     g_usbp.media_online=0;
