@@ -4,7 +4,7 @@
 #include "localization.h"
 static PilotMenuLang g_menu_lang;
 #include "pilot_ui_option_language.inc"
-#include "../../tools/menu_i18n.inc"
+#include "i18n/options.inc"
 int main(void) {
     static const char *const choices[]={"Original","FL2/FL3","Fujifilm","Leica"};
     PilotUiOption look={.kind=PILOT_UI_OPT_ENUM,.label="Creative Look",.choices=choices,.choice_count=4};
@@ -55,6 +55,18 @@ int main(void) {
         static const char *const times[]={"1 s","2 s","3 s","5 s","0.1 s","0.2 s","0.3 s","0.5 s","0.8 s","5 frames","10 frames"};
         PilotUiOption pre={.kind=PILOT_UI_OPT_ENUM,.label="Pre-Capture Duration",.choices=times,.choice_count=11};
         assert(!strcmp(fx30_option_text("pilot_precapture.so",&pre).choices[10],zh?"10 张":"10 frames"));
+        static const char *const pending[]={"Standard","4K Open Gate","5.7K Open Gate (Test)","HD Oversampling","Apply saved 5.7K OG"};
+        PilotUiOption pending_video={.label="Video Mode",.kind=PILOT_UI_OPT_ENUM,.choices=pending,.choice_count=5};
+        assert(!strcmp(fx30_option_text("pilot_videomodel.so",&pending_video).choices[4],zh?"应用上次 5.7K OG":pending[4]));
+        assert(pending_video.choices==pending);
+        static const char *const phases[][2]={
+            {"Waiting for SSD","等待 SSD"},{"Linking SSD","正在连接 SSD"},
+            {"Checking exFAT","正在检查 exFAT"},{"Suspended","已挂起"},
+            {"OFF: Check SSD","OFF: 请检查 SSD"},{"Check USB recovery","请检查 USB 恢复状态"},
+            {"Turn SSD off first","请先关闭 SSD 外录"},{"Request rejected","请求被拒绝"},
+            {"Photo copy on","已开启"},{"Disk 123","Disk 123"}};
+        for(size_t j=0;j<sizeof phases/sizeof *phases;j++)
+            assert(!strcmp(fx30_menu_text("pilot_usbssd.so",phases[j][!zh],zh),phases[j][zh]));
         static const char *const usb_en[]={"USB SSD Record","USB SSD Slot","USB SSD Eject","USB SSD Bus"};
         static const char *const usb_zh[]={"SSD 外录开关","SSD 槽位","弹出 SSD","USB 总线枚举"};
         for(size_t j=0;j<sizeof usb_en/sizeof *usb_en;j++) {
@@ -79,9 +91,9 @@ int main(void) {
                        zh?"实时取景温度":"Live View Temperature"));
         static const char *const scopes[]={"Off","Luma","RGB Parade","RGB Wave","RGB Hist"};
         PilotUiOption meter={.kind=PILOT_UI_OPT_ENUM,.label="OPD Scope",.choices=scopes,.choice_count=5};
-        PilotOptionText scope=fx30_option_text("pilot_monitor.so",&meter);
+        PilotOptionText scope=fx30_option_text("pilot_canvas.so",&meter);
         assert(!strcmp(scope.choices[3],zh?"RGB 叠加波形":"RGB Wave"));
-        assert(!strcmp(fx30_menu_text("pilot_monitor.so","No OPD source",zh),zh?"无 OPD 数据源":"No OPD source"));
+        assert(!strcmp(fx30_menu_text("pilot_canvas.so","No OPD source",zh),zh?"无 OPD 数据源":"No OPD source"));
         PilotOptionText w=fx30_option_text("pilot_sdb.so",&sdb);
         assert(!strcmp(w.label,zh?"WiFi 配置":"WiFi Configuration"));
         assert(!strcmp(w.choices[2],zh?"仅使用系统 Wi-Fi":"System Wi-Fi only"));

@@ -1,6 +1,8 @@
 /* Compile against the transformed, frozen menu SDK, not the upstream checkout. */
 #include "pilot_menu_ui.c"
 #include <assert.h>
+static PilotUiOption *embedded;
+PilotUiOption *pilot_fx30_scope_options_v1(size_t *n) { *n=4; return embedded; }
 static char card_pref[96],log_copy[96],log_source[]="Pilot startup\nTest line\n";
 int Fsys_Seek(void *h,int64_t off,int whence,int64_t *size) {
     assert(h==log_source && !off);
@@ -94,7 +96,7 @@ int main(int argc,char **argv) {
     test_native_cl();
     const char *names[]={"pilot_menu_ui.so","pilot_checks.so","pilot_videomodel.so",
         "pilot_playback.so","pilot_looks.so","pilot_menu_layout.so","pilot_raw.so",
-        "pilot_burst.so","pilot_fan.so","pilot_cardspeed.so","pilot_monitor.so","pilot_precapture.so","pilot_canvas.so"};
+        "pilot_burst.so","pilot_fan.so","pilot_cardspeed.so","pilot_sigma_ui.so","pilot_precapture.so","pilot_canvas.so"};
     g_mods_loaded=1;
     g_mod_count=sizeof names/sizeof *names;
     for(size_t i=0;i<g_mod_count;i++) {
@@ -137,10 +139,11 @@ int main(int argc,char **argv) {
     const char *durations[]={"1s","2s","3s","5s"};
     const char *meter_modes[]={"Off","Luma","RGB Parade","RGB Wave","RGB Hist"};
     const char *meter_curves[]={"Rec.709","S-Log3"};
-    PilotUiOption monitor[]={
+    PilotUiOption scopes[]={
         {.label="OPD Scope",.kind=PILOT_UI_OPT_ENUM,.choices=meter_modes,.choice_count=5,.on_change=change},
         {.label="OPD Curve",.kind=PILOT_UI_OPT_ENUM,.choices=meter_curves,.choice_count=2,.on_change=change},
-        {.label="OPD Source",.kind=PILOT_UI_OPT_ACTION,.on_change=change}};
+        {.label="OPD Source",.kind=PILOT_UI_OPT_ACTION,.on_change=change},
+        {.label="OPD Anti-Aliasing",.kind=PILOT_UI_OPT_BOOL,.value=1,.on_change=change}};
     PilotUiOption precapture[]={
         {.label="Pre-Capture",.kind=PILOT_UI_OPT_BOOL,.on_change=change},
         {.label="Pre-Capture Duration",.kind=PILOT_UI_OPT_ENUM,.choices=durations,.choice_count=4,.on_change=change},
@@ -148,7 +151,7 @@ int main(int argc,char **argv) {
     assert(!pilot_ui_register_options_v1(names[1],checks,sizeof checks/sizeof *checks));
     assert(!pilot_ui_register_options_v1(names[2],video,sizeof video/sizeof *video));
     assert(!pilot_ui_register_options_v1(names[8],&fan,1));
-    assert(!pilot_ui_register_options_v1(names[10],monitor,sizeof monitor/sizeof *monitor));
+    embedded=scopes;
     assert(!pilot_ui_register_options_v1(names[11],precapture,sizeof precapture/sizeof *precapture));
     const PilotUiPage *root=build_root_page(NULL);
     /* Absent layout registration: version first, then the untouched catalog. */
@@ -176,20 +179,33 @@ int main(int argc,char **argv) {
     assert(build_root_page(NULL)->components[0].target_page==&g_pilot_version_page);
     g_mod_enabled[5]=1;
     assert(build_root_page(NULL)->component_count==9);
-    size_t counts[]={4,3,4,3,3,5,5,14,8};
+    size_t counts[]={4,3,5,3,3,5,5,6,8};
     for(size_t i=0;i<9;i++) {
         const PilotUiPage *page=resolve_page(root->components[i].target_page);
         assert(page==&fx_pages[i] && page->component_count==counts[i]);
         assert(!strcmp(page->title,root->components[i].label));
     }
     const PilotUiPage *diag=resolve_page(&fx_pages[7]);
-    for(size_t i=0;i<14;i++) assert(diag->components[i].kind==PILOT_UI_COMP_TOGGLE);
+    const char *core[]={"Video Pipeline","Encoder Status","Sensor Status","ADC14 Selector Status","CP UIPC Bridge","Export Logs"};
+    for(size_t i=0;i<sizeof core/sizeof *core;i++) {
+        assert(diag->components[i].kind==PILOT_UI_COMP_TOGGLE);
+        assert(!strcmp(fx_visible_row(7,i)->key,core[i]));
+    }
     g_active_page=resolve_page(&fx_pages[2]);
-    assert(pilot_handle_opt_list_click(NULL,2) && called==&monitor[2]);
-    g_pilot_2a7_mod_idx=10; g_pilot_2a7_row_idx=0; pilot_2a7_apply_selection(3);
-    assert(called==&monitor[0] && monitor[0].value==3);
+    assert(pilot_handle_opt_list_click(NULL,2) && called==&scopes[2]);
+    g_pilot_2a7_mod_idx=12; g_pilot_2a7_row_idx=0; pilot_2a7_apply_selection(3);
+    assert(called==&scopes[0] && scopes[0].value==3);
     g_pilot_2a7_row_idx=1; pilot_2a7_apply_selection(1);
-    assert(called==&monitor[1] && monitor[1].value==1);
+    assert(called==&scopes[1] && scopes[1].value==1);
+    assert(pilot_handle_opt_list_click(NULL,4) && called==&scopes[3] && !scopes[3].value);
+    embedded=NULL;
+    assert(resolve_page(&fx_pages[2])->components[0].kind==PILOT_UI_COMP_TEXT);
+    embedded=scopes;
+    g_active_page=resolve_page(&fx_pages[2]);
+    assert(fx_owner(fx_row_module(fx_visible_row(2,0)))==12);
+    g_pilot_2a7_mod_idx=12; g_pilot_2a7_row_idx=0; pilot_2a7_apply_selection(4);
+    assert(called==scopes && scopes[0].value==4);
+
     g_active_page=resolve_page(&fx_pages[3]);
     assert(g_active_page->component_count==3 && checks[1].value==0);
     assert(pilot_handle_opt_list_click(NULL,0) && called==&precapture[0]);
@@ -218,7 +234,7 @@ int main(int argc,char **argv) {
     assert(!strchr(fx_rows[5][4].value,'('));
     assert(fx_rows[FX_SETTINGS][5].target_page==&g_pilot_version_page);
     g_active_page=resolve_page(&fx_pages[7]);
-    assert(pilot_handle_opt_list_click(NULL,13) && !strcmp(log_copy,log_source));
+    assert(pilot_handle_opt_list_click(NULL,5) && !strcmp(log_copy,log_source));
     assert(!strcmp(fx_export.action_text,"log-tail.txt"));
     io_fail=2; fx_export_log(&fx_export,NULL); assert(!strcmp(fx_export.action_text,"Export failed")); io_fail=0;
     g_active_page=resolve_page(&fx_pages[FX_SETTINGS]);
@@ -282,7 +298,7 @@ int main(int argc,char **argv) {
     assert(resolve_page(&fx_pages[6])->components[0].kind==PILOT_UI_COMP_TEXT);
     assert(resolve_page(&fx_pages[0])->component_count==4);
     assert(resolve_page(&fx_pages[3])->component_count==3);
-    assert(resolve_page(&fx_pages[7])->component_count==14);
+    assert(resolve_page(&fx_pages[7])->component_count==6);
     assert(!strcmp(fx30_menu_text("pilot_usbssd.so","Mounted RW",1),"已读写挂载"));
     strcpy(g_mod_names[g_mod_count],"pilot_usbssd.so");
     g_mod_enabled[g_mod_count++]=1;
@@ -316,31 +332,36 @@ int main(int argc,char **argv) {
         assert(pilot_handle_opt_list_click(NULL,5+i) && called==&ssd[10+i]);
     }
     g_active_page=resolve_page(&fx_pages[3]);
-    assert(g_active_page->component_count==4 && !strcmp(fx_rows[3][3].label,"Save Photos to SSD"));
-    assert(pilot_handle_opt_list_click(NULL,3) && called==&ssd[9]);
+    assert(g_active_page->component_count==3 && !strcmp(fx_rows[3][2].label,"Pre-Capture Status"));
     g_active_page=resolve_page(&fx_pages[7]);
-    assert(g_active_page->component_count==16);
-    for(size_t i=0;i<2;i++) assert(pilot_handle_opt_list_click(NULL,14+i) && called==&ssd[7+i]);
+    assert(g_active_page->component_count==7);
+    assert(pilot_handle_opt_list_click(NULL,6) && called==&ssd[8]);
+    /* Old layouts may rank a removed engineering action first. */
+    fx_layout.items[7][7]=1;
+    fx_layout.items[7][15]=2;
+    g_active_page=resolve_page(&fx_pages[7]);
+    assert(g_active_page->component_count==7 && pilot_handle_opt_list_click(NULL,0) && called==&ssd[8]);
+    fx_layout.items[7][7]=fx_layout.items[7][15]=0;
     resolve_page(&fx_pages[FX_MANAGE]);
     const PilotUiPage *details=fx_rows[FX_MANAGE][fx_manage_row[usb]].target_page;
     assert(details==&g_mod_opt_pages[usb]);
     g_active_page=resolve_page(details);
-    assert(g_active_page->component_count==13);
-    assert(g_active_page->components[12].target_page==&g_modules_detail_pages[usb]);
-    for(size_t i=0;i<12;i++) assert(pilot_handle_opt_list_click(NULL,i) && called==&ssd[i]);
+    assert(g_active_page->component_count==12);
+    assert(g_active_page->components[11].target_page==&g_modules_detail_pages[usb]);
+    for(size_t i=0;i<11;i++) assert(pilot_handle_opt_list_click(NULL,i) && called==&ssd[i+(i>=9)]);
     fx_return_from_options(usb);
     assert(g_return_list_page==&fx_pages[FX_MANAGE] && g_return_list_item==PILOT_ITEM_ID_BASE+fx_manage_row[usb]);
-    assert(!strcmp(fx30_menu_text("pilot_monitor.so","No OPD source",1),"无 OPD 数据源"));
+    assert(!strcmp(fx30_menu_text("pilot_canvas.so","No OPD source",1),"无 OPD 数据源"));
     assert(!strcmp(fx30_menu_text("pilot_precapture.so","No still source / writer",1),"未接入照片源或写入端"));
     /* Add the last owner without displacing the registered USB module. */
     assert(g_mod_count==15);
     size_t grid=g_mod_count++;
     g_mod_enabled[grid]=1;
     strcpy(g_mod_names[grid],"pilot_grid.so");
-    assert(resolve_page(&fx_pages[2])->component_count==4);
+    assert(resolve_page(&fx_pages[2])->component_count==5);
     PilotUiOption composition={.label="Composition",.kind=PILOT_UI_OPT_BOOL,.on_change=change};
     assert(!pilot_ui_register_options_v1("pilot_grid.so",&composition,1));
-    assert(resolve_page(&fx_pages[2])->component_count==5);
+    assert(resolve_page(&fx_pages[2])->component_count==6);
     assert(fx_rows[2][4].target_page==&g_mod_opt_pages[grid] && !fx_rows[2][4].value);
     assert(!strcmp(fx30_menu_text("pilot_grid.so","No image viewport",1),"未确认图像视口"));
     FxMenuRow snap;
@@ -358,8 +379,11 @@ int main(int argc,char **argv) {
     layout_reg->options[0].on_change(layout_reg->options,NULL);
     assert(!strcmp(layout_reg->options[0].action_text,"JSON loaded"));
     assert(build_root_page(NULL)->components[0].target_page==&fx_pages[2]);
-    layout_text="{\"version\":1,\"groups\":[\"monitoring\",\"photo\"],\"modules\":[\"monitor\",\"grid\",\"looks\"],"
-                "\"monitoring\":[\"grid\",\"monitor\"],\"compact\":true}";
+    g_active_page=resolve_page(&fx_pages[2]);
+    assert(!strcmp(fx_visible_row(2,3)->key,"OPD Anti-Aliasing"));
+    assert(pilot_handle_opt_list_click(NULL,3) && called==&scopes[3] && scopes[3].value);
+    layout_text="{\"version\":1,\"groups\":[\"monitoring\",\"photo\"],\"modules\":[\"canvas\",\"grid\",\"looks\"],"
+                "\"monitoring\":[\"grid\",\"canvas\"],\"compact\":true}";
     layout_reg->options[0].on_change(layout_reg->options,NULL);
     char manifest[sizeof g_mod_names]; memcpy(manifest,g_mod_names,sizeof manifest);
     root=build_root_page(NULL);
@@ -371,13 +395,13 @@ int main(int argc,char **argv) {
     g_active_page=resolve_page(root->components[0].target_page);
     assert(g_active_page->components[0].target_page==&g_mod_opt_pages[grid]);
     assert(!strcmp(g_active_page->components[0].value,"屏幕 16:9"));
-    assert(pilot_handle_opt_list_click(NULL,3) && called==&monitor[2]);
-    g_pilot_2a7_mod_idx=10; g_pilot_2a7_row_idx=1; pilot_2a7_apply_selection(4);
-    assert(called==&monitor[0] && monitor[0].value==4);
+    assert(pilot_handle_opt_list_click(NULL,3) && called==&scopes[2]);
+    g_pilot_2a7_mod_idx=12; g_pilot_2a7_row_idx=1; pilot_2a7_apply_selection(4);
+    assert(called==&scopes[0] && scopes[0].value==4);
     g_saved_root_item=PILOT_ITEM_ID_BASE; fx_return_from_options(grid);
     assert(g_return_list_page==&fx_pages[2] && g_return_list_item==PILOT_ITEM_ID_BASE);
     resolve_page(&fx_pages[FX_MANAGE]);
-    assert(fx_manage_row[10]==0 && fx_manage_row[grid]==1 && fx_manage_row[4]==2);
+    assert(fx_manage_row[12]==0 && fx_manage_row[grid]==1 && fx_manage_row[4]==2);
     assert(!memcmp(manifest,g_mod_names,sizeof manifest));
     g_active_page=resolve_page(&fx_pages[FX_SETTINGS]);
     assert(g_active_page->component_count==8 && !strcmp(fx_rows[FX_SETTINGS][6].value,"布局已加载"));
@@ -403,9 +427,8 @@ int main(int argc,char **argv) {
     video[0].value=1;
     assert(pilot_handle_opt_list_click(NULL,4) && called==video && video[0].value==0);
     g_active_page=resolve_page(&fx_pages[3]);
-    assert(g_active_page->component_count==4 && !strcmp(fx_rows[3][0].label,"照片外存"));
-    assert(pilot_handle_opt_list_click(NULL,0) && !strcmp(called->label,"USB SSD Photo"));
-    assert(pilot_handle_opt_list_click(NULL,1) && called==precapture);
+    assert(g_active_page->component_count==3 && !strcmp(fx_rows[3][0].label,"预拍摄"));
+    assert(pilot_handle_opt_list_click(NULL,0) && called==precapture);
     g_active_page=resolve_page(&fx_pages[FX_SETTINGS]); layout_text="{bad";
     assert(pilot_handle_opt_list_click(NULL,6) && !strcmp(fx_rows[FX_SETTINGS][6].value,"布局无效"));
     assert(build_root_page(NULL)->components[0].target_page==&fx_pages[FX_SETTINGS]);
@@ -418,7 +441,7 @@ int main(int argc,char **argv) {
     const char *full="{\"modules\":[\"pilot_menu_ui.so\",\"pilot_sdb.so\",\"pilot_checks.so\","
         "\"pilot_videomodel.so\",\"pilot_playback.so\",\"pilot_looks.so\",\"pilot_raw.so\","
         "\"pilot_burst.so\",\"pilot_fan.so\",\"pilot_cardspeed.so\",\"pilot_canvas.so\","
-        "\"pilot_monitor.so\",\"pilot_precapture.so\",\"pilot_usbssd.so\",\"pilot_grid.so\",\"pilot_menu_layout.so\"]}";
+        "\"pilot_sigma_ui.so\",\"pilot_precapture.so\",\"pilot_usbssd.so\",\"pilot_grid.so\",\"pilot_menu_layout.so\"]}";
     parse_modules_json(full);
     assert(g_mod_count==16 && fx_owner("pilot_menu_layout.so")==15);
     g_return_list_pending=0;
@@ -583,5 +606,5 @@ int main(int argc,char **argv) {
     puts("OK: 16-module SDB manifest, last detail, snapshot, language and reload");
     puts("OK: layout DSO, compact rows, i18n, reordered picker/reset/back, reload and fallback");
     puts("OK: localized wireless rows and unknown-label refusal");
-    puts("OK: nine groups, full diagnostics, ADC14 diagnostics only, USB SSD controls, photo SSD, picker, reset, language and module management");
+    puts("OK: nine groups, compact diagnostics, ADC14 diagnostics only, USB SSD controls, photo SSD hidden, picker, reset, language and module management");
 }

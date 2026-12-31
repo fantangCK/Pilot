@@ -59,7 +59,7 @@ edit(s[start:end], """    size_t mod_idx = (size_t)(uintptr_t)g_active_page->use
         if (row->target_page) return 0;
         if (row->kind!=PILOT_UI_COMP_TOGGLE || mod_idx>=FX_GROUPS || row_idx>=FX_ROWS) return 1;
         const FxRow *r=fx_visible_row(mod_idx,row_idx);
-        size_t owner=fx_owner(r->module);
+        size_t owner=fx_owner(fx_row_module(r));
         PilotUiOption *source=fx_find(r,owner);
         if (!source) return 1;
         if (r==&fx_groups[0].rows[3]) {
@@ -80,7 +80,7 @@ edit(s[start:end], """    size_t mod_idx = (size_t)(uintptr_t)g_active_page->use
 
 """)
 edit('        for (size_t k = 0; k < opt_cnt && count < lim; ++k) {',
-     '        while (count < opt_cnt && count < lim) {\n            size_t k=fx_option_source(mod_idx,opts,opt_cnt,count);')
+     '        while (count < opt_cnt && count < lim) {\n            size_t k=fx_option_source(mod_idx,opts,opt_cnt,count);\n            if(k>=opt_cnt) break;')
 for ret in ('return;', 'return 1;'):
     old='    if (!active_opt_array(mod_idx, &opts, &opt_cnt) || row_idx >= opt_cnt)\n        '+ret+'\n    PilotUiOption *opt = &opts[row_idx];'
     edit(old, """    PilotUiOption *opt=NULL;
@@ -88,9 +88,12 @@ for ret in ('return;', 'return 1;'):
         size_t group=(uintptr_t)g_active_page->user_data;
         if(group<FX_GROUPS && row_idx<FX_ROWS && row_idx<g_active_page->component_count) {
             const FxRow *r=fx_visible_row(group,row_idx);
-            if(fx_owner(r->module)==mod_idx) opt=fx_find(r,mod_idx);
+            if(fx_owner(fx_row_module(r))==mod_idx) opt=fx_find(r,mod_idx);
         }
-    } else if(active_opt_array(mod_idx,&opts,&opt_cnt) && row_idx<opt_cnt) opt=&opts[fx_option_source(mod_idx,opts,opt_cnt,row_idx)];
+    } else if(active_opt_array(mod_idx,&opts,&opt_cnt) && row_idx<opt_cnt) {
+        size_t k=fx_option_source(mod_idx,opts,opt_cnt,row_idx);
+        if(k<opt_cnt) opt=&opts[k];
+    }
     if(!opt) """+ret)
 edit('        g_saved_root_item = item_id;', '        if(g_active_page==&g_pilot_root_page) g_saved_root_item = item_id;')
 a='    g_pending_list_page = &g_pilot_root_page;\n    g_page_stack_depth = 0;\n    g_return_list_page = &g_pilot_root_page;\n    g_return_list_item = g_saved_root_item;'
@@ -128,9 +131,9 @@ edit(anchor,'        if (fx_lcd_page(mod_idx)) return 1;\n'+anchor)
 # One-shot commands open at Cancel, but the idle row should describe the action.
 anchor='        format_list_label_truncated(val_out, val_cap, NULL, val, 47u);'
 edit(anchor,"""        if (module && opt->label && (!strcmp(module,"pilot_canvas.so") || !strcmp(module,"pilot_lcdcal.so"))) {
-            if (!strcmp(opt->label,"Copy Profile")) val=g_menu_lang==PILOT_LANG_ZH?"选择目标":"Choose...";
+            if (!strcmp(opt->label,"Copy Profile")) val=FX_CHOOSE(g_menu_lang==PILOT_LANG_ZH);
             if (!strcmp(opt->label,"Restore Defaults") || !strcmp(opt->label,"Reload Profile") || !strcmp(opt->label,"Full LCD Red"))
-                val=g_menu_lang==PILOT_LANG_ZH?"确认…":"Confirm...";
+                val=FX_CONFIRM(g_menu_lang==PILOT_LANG_ZH);
         }
 """+anchor)
 # Never commandeer Sony cursor keys. Only a confirmed picker changes a value.
@@ -142,7 +145,7 @@ edit(anchor+'    format_option_list_value(g_mod_opt_values[mod_idx][row_idx],',
 edit(anchor+'    if (g_lang_list_dirty) {',
      anchor+'    if (fx_lcd_page(mod_idx)) g_lang_list_dirty=1;\n    if (g_lang_list_dirty) {')
 edit('            : g_mod_titles[mod_idx];',
-     '            : fx_lcd_page(mod_idx) ? (g_menu_lang==PILOT_LANG_ZH ? "LCD 校色" : "LCD Calibration") : g_mod_titles[mod_idx];')
+     '            : fx_lcd_page(mod_idx) ? (FX_LCD(g_menu_lang==PILOT_LANG_ZH)) : g_mod_titles[mod_idx];')
 # Import local CL handlers into the disposable FX30 SDK copy. Live view
 # already owns setString(char const*); chain it rather than patching twice.
 local = Path(__file__).resolve().parents[1] / 'modules/menu_ui'
