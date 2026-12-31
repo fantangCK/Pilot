@@ -211,3 +211,41 @@ FX30 是否区分 CFexpress（FX3x 双槽均为 CFexpress-A/SD 复合）决定�
 `0x18ba0–18bb0` 通过 root+0x248 调 unmount(root)。代理仅在原厂发起该回调、对象前像匹配且无活动句柄时恢复根对象。
 `0x25534–25550` 的 getsizero 输出逻辑扇区大小、扇区数、只读位；当前只接受 512 字节且与枚举容量一致的盘。
 安装器表项位于 GNU_RELRO；测试只在合成内存做前像/拒绝/恢复检查，不证明真机改写时线程已静止。
+
+### 8.7 真机验证突破（2026-12-30，v7–v9，FW 6.01 实测）
+
+槽 2 外录**全链打通**：会话上电 → 事件注入 → 原厂挂载 → 照片/视频录制 → 回放正常。
+
+**post-open 校验关卡（generic open 0x196a0 内）**：info 块字段全部通过后，
+`0x19e74 ldr [x19,#2032]`（**十进制 2032 = 0x7f0**，非 0x7f8——objdump 立即数
+为十进制，v6 曾因此写错槽位）要求驱动私有 setpgtype 实现非空，否则 error 0x4e8
+→ release(0x19b0c)+unmount(0x19a74) → `--E-`。generic open 显式清零该槽，
+rm_open 才会装驱动实现；代理补装 dummy 默认实现（base+0x25d60）后放行。
+同函数还要求 dev+0x7e0(dec2016) 非空（err 0x4da），由 setup_async/模板路径满足。
+
+**视频重启根因（v8 vtable 追踪定位）**：setpgtype 默认实现（0x25d60 区域）
+在 AIO 模式分支 `0x25f04 str x0,[x22,#1904]` 把 dev+0x770 改写为 AIO pg_ctl
+实现（0x25804）。该实现所有 cmd 入口 `0x2580c ldr x4,[x0,#2048]` 取
+dev+0x800——**296B 驱动私有结构，仅真实 rm_open 安装**（dummy 0x27b00 /
+nvme 0x3778c / scsi 0x3e52c 各自 malloc；mmc 不用此槽）。代理 dev+0x800=NULL
+→ 私有 cmd6（public cmd6 映射，Resume/流表查询）`0x259c8 ldr x4,[x4]` 解引用
+NULL → SIGSEGV → im.elf 崩溃整机重启。
+
+**修复（v9）**：setpgtype 公共槽（+0x7e8）包装器在原厂实现返回后立即把
+dev+0x770 重装回 usbp_pg_ctl_impl，私有 cmd 永不进入 AIO 实现。
+
+**FX30 pg_ctl 双层命令空间**：公共 cmd 0..10（+0x768 default_pg_ctl
+0x23dcc，跳转表 @0x4cc3c）→ 私有 cmd 0..10（+0x770 驱动实现，AIO 实现
+跳转表 @0x4d310 → 0x2582c..0x25c24）。映射：pub0→pvt0 AllocWriteRange、
+pub6→pvt6 Resume/流表查询（arg ~0x320B）、pub7→pvt7 等。实测录像序列：
+pub0(BUSY 容错)/pub7 循环两次（开始+停止）。
+
+**录像实际路径**：areadv/awritev/aflush 全程 0 调用——FX30 录像走**同步
+writev（+0x708）→ default_writev_impl → pwrite(O_DIRECT) 直通 /dev/sda**。
+/dev/sda stat 实测 432 writes / 660695 sectors（~323MB）正常落盘，回放浏览
+可识别播放。setup_async（io_setup+io_submit 探测）返回 0、AIO ctx 有效，
+但异步槽未被录像使用。
+
+**仍开放**：pvt0 AllocWriteRange 返回 BUSY 未阻塞录像（原厂容错），但长录像/
+多流场景的真实语义未取证；写中热拔、suspend(+0x778) 真机路径、
+setpgtype pgtype≠2 分支未压测。
