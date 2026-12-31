@@ -155,13 +155,9 @@ static void test_open_owned_full_flow(void)
     CHECK(rc == 0, "owned open ok");
     CHECK(fx_orig_open_calls == 0, "owned open must not forward");
     CHECK(!strcmp(last_open_path, "/dev/sda"), "opens ssd path");
-#if PILOT_USBSSD_EVENT_RO
-    CHECK(!(last_open_flags & 3) && (last_open_flags & USBP_O_DIRECT), "direct read only");
-    CHECK(*(uint32_t *)(dev+USBP_DEV_INFO+4)==0x10001, "report write protection");
-#else
     CHECK((last_open_flags & USBP_O_RDWR) && (last_open_flags & USBP_O_DIRECT),
           "direct rdwr flags");
-#endif
+    CHECK(*(uint32_t *)(dev+USBP_DEV_INFO+4)==1u, "report writable");
     CHECK(*(int32_t *)(dev + USBP_DEV_FD) >= 100, "fd stored at +0x98");
     CHECK(!strcmp(*(const char **)(dev + USBP_DEV_PATHP), "/dev/sda"), "dev path +0x70");
     CHECK(*(uint32_t *)(dev + USBP_DEV_MAXIO) == 0x1000000u, "maxio 16MiB");

@@ -76,6 +76,7 @@ typedef struct {
     _Atomic uint32_t open_cnt[USBP_RMIDX_COUNT];
     _Atomic uint32_t active_open_count;
     _Atomic uint32_t requests, attempts, failures, releases, detaches;
+    _Atomic uint32_t pg_calls, pg_errs, pg_cmd_mask, pg_last_rc;
     _Atomic(uint8_t *) root;
     uint32_t saved_idx;
     void *saved_path, *saved_unmount, *saved_power, *saved_exist;

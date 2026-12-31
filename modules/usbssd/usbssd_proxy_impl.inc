@@ -131,7 +131,7 @@ uint32_t usbp_rm_mount_hook(void *rootdevctrl, uint32_t flag)
  *  - cmd 6 Resume writes only the fixed 8-byte header; stream entries
  *    are left untouched because the stream count field is unverified.
  *  - suspend (+0x778 vtable) and setpgtype (+0x7e8) stay stock. */
-static uint32_t usbp_pg_ctl_impl(void *devctrl, uint32_t cmd, void *arg)
+static uint32_t usbp_pg_ctl_inner(void *devctrl, uint32_t cmd, void *arg)
 {
     if (!devctrl || cmd > 10u) return USBP_ERR_INVALID_PARAM;
     uint8_t *dev = (uint8_t *)devctrl;
@@ -162,6 +162,17 @@ static uint32_t usbp_pg_ctl_impl(void *devctrl, uint32_t cmd, void *arg)
     }
     if (cmd == 10u) return USBP_ERR_UNSUPPORTED; /* GetPGC */
     return USBP_OK;                        /* 0,1,3: dir-ent/write-range */
+}
+
+/* Diagnostics wrapper: stock threads only bump counters, never log or do I/O. */
+static uint32_t usbp_pg_ctl_impl(void *devctrl, uint32_t cmd, void *arg)
+{
+    uint32_t rc = usbp_pg_ctl_inner(devctrl, cmd, arg);
+    __atomic_add_fetch(&g_usbp.pg_calls,1u,__ATOMIC_RELAXED);
+    if (cmd<=10u) __atomic_or_fetch(&g_usbp.pg_cmd_mask,1u<<cmd,__ATOMIC_RELAXED);
+    __atomic_store_n(&g_usbp.pg_last_rc,rc,__ATOMIC_RELAXED);
+    if (rc) __atomic_add_fetch(&g_usbp.pg_errs,1u,__ATOMIC_RELAXED);
+    return rc;
 }
 
 static uint32_t usbp_release(void *devctrl)
@@ -213,11 +224,9 @@ static uint32_t usbp_open_reserved(void *devctrl,int *target)
         return USBP_ERR_IO;
     *(const char **)(dev + USBP_DEV_PATHP) = path;
 
-    int flags=USBP_O_DIRECT | USBP_O_CLOEXEC;
+    int flags=USBP_O_DIRECT | USBP_O_CLOEXEC | USBP_O_RDWR;
 #if PILOT_USBSSD_EVENT_RO
     if (root!=g_usbp.root || !g_usbp.mounted[rm_idx]) return USBP_ERR_IO;
-#else
-    flags |= USBP_O_RDWR;
 #endif
     int fd = usbp_plat->open64(path, flags, 0);
     if (fd < 0) return USBP_ERR_IO;
@@ -238,9 +247,6 @@ static uint32_t usbp_open_reserved(void *devctrl,int *target)
         return sz_rc ? sz_rc : USBP_ERR_IO;
     }
 
-#if PILOT_USBSSD_EVENT_RO
-    is_ro=1; /* Also enforce at the fd, independent of the reported media flags. */
-#endif
     usbp_fill_media_id(dev + USBP_DEV_INFO, rm_idx, sec_sz, sec_cnt, is_ro);
     usbp_stock.updateinfo_supportasync(devctrl);
 
@@ -256,9 +262,7 @@ static uint32_t usbp_open_reserved(void *devctrl,int *target)
      * we skip it for owned slots, so NULL would fail every PG command
      * including the GetPGState queries that gate the record UI. */
     *(void **)(dev + USBP_DEV_PGCTL_PRIV) = (void *)usbp_pg_ctl_impl;
-#if !PILOT_USBSSD_EVENT_RO
     __atomic_store_n(&g_usbp.ssd_writable,1u,__ATOMIC_RELEASE);
-#endif
     g_usbp.mounted[rm_idx] = 1u;
     *(void **)(dev + USBP_DEV_RELEASE) = (void *)usbp_release;
     ++g_usbp.open_cnt[rm_idx];

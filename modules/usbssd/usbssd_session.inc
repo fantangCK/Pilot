@@ -86,10 +86,11 @@ static const char *ses_slot_veto(UsbApReader read_ap,uint32_t target)
 
 static void ses_proxy_log(void)
 {
-    char text[144];
-    snprintf(text,sizeof text,"%s req=%u try=%u fail=%u release=%u detach=%u",
+    char text[192];
+    snprintf(text,sizeof text,"%s req=%u try=%u fail=%u release=%u detach=%u pg=%u/%03x/%u",
              usbp_label(),g_usbp.requests,g_usbp.attempts,g_usbp.failures,
-             g_usbp.releases,g_usbp.detaches);
+             g_usbp.releases,g_usbp.detaches,g_usbp.pg_calls,g_usbp.pg_cmd_mask,
+             g_usbp.pg_last_rc);
     ses_log("proxy",text);
 }
 
@@ -154,17 +155,18 @@ static void *ses_worker(void *unused)
 #endif
     g_ses.state=USBSES_ONLINE;
     ses_log("online",g_ses.target_rm_idx==USBP_RMIDX_SLOT1?"slot1":"slot2");
-    uint32_t last_requests=0,last_attempts=0,last_failures=0,last_releases=0,last_detaches=0;
+    uint32_t last_requests=0,last_attempts=0,last_failures=0,last_releases=0,last_detaches=0,last_pg=0;
     while (!g_ses.stop_request) {
         usleep(200000);
         if (last_requests!=g_usbp.requests || last_attempts!=g_usbp.attempts ||
             last_failures!=g_usbp.failures || last_releases!=g_usbp.releases ||
-            last_detaches!=g_usbp.detaches) {
+            last_detaches!=g_usbp.detaches || last_pg!=g_usbp.pg_calls) {
             last_requests=g_usbp.requests;
             last_attempts=g_usbp.attempts;
             last_failures=g_usbp.failures;
             last_releases=g_usbp.releases;
             last_detaches=g_usbp.detaches;
+            last_pg=g_usbp.pg_calls;
             ses_proxy_log();
         }
 #if PILOT_USBSSD_EVENT_RO
