@@ -10,6 +10,18 @@ def edit(old, new):
         raise SystemExit('unexpected frozen SDK menu: ' + old)
     s = s.replace(old, new)
 
+native_mode=os.environ.get('FX30_QEMU_SETTINGS_13')
+if native_mode in ('1','direct'):
+    # Keep the pinned upstream source unchanged. Publish only when Layout registers.
+    def replace_block(start, end, replacement):
+        if s.count(start)!=1 or s.count(end)!=1:
+            raise SystemExit('unexpected native entry anchors')
+        edit(s[s.index(start):s.index(end,s.index(start))],replacement)
+    replace_block('    uint32_t *row_count = (uint32_t *)(g_menu_table', '    /* 3. Read stock', '')
+    replace_block('#ifdef PILOT_MODEL_FX30\n    {\n        struct menu_row_entry exp_slot',
+                  '    st = patch_got_ptr(g_appfw_base + APPFW_GOT_MENU_TABLE', '')
+    s += '\n#include "native_entry.inc"\n'
+
 anchor = 'static void refresh_all_ui_language(void)\n{'
 edit(anchor, '#include "menu_v3.inc"\n\n' + anchor)
 edit('g_root_components[i + 1u].value =\n            g_mod_enabled[i] ? s->toggle_on : s->toggle_off;',
@@ -228,4 +240,49 @@ for a,b in [('    lv_load_config();','''    lv_load_config();
     if v.count(a)!=1: raise SystemExit('unexpected SDK toast: '+a)
     v=v.replace(a,b)
 lv.write_text(v+'''\nstatic void fx_clear_notification(void) { lv_set_banner_internal(NULL,0u); }\n''')
+if native_mode=='direct':
+    anchor='#include "pilot_ui_navigation.inc"'
+    edit(anchor,'#define FX_DIRECT_GROUPS 1\n#include "native_groups.inc"\n'+anchor)
+    # Keep every published category reachable even if the SD card lacks a module.
+    v3=p.parent/'menu_v3.inc'
+    body=v3.read_text()
+    anchor='    fx_page_index=fx_page_count=0;'
+    assert body.count(anchor)==1
+    v3.write_text(body.replace(anchor,anchor+'\n    if(fx_direct_ready) fx_layout.compact=0;'))
+    nav=p.parent/'pilot_ui_navigation.inc'
+    text=nav.read_text()
+    assert text.count('*group == PILOT_GROUP_ID')==1
+    # The original on_enter undoes direct routing on every fresh native entry.
+    reset='g_active_page != &g_pilot_root_page) {'
+    assert text.count(reset)==1
+    text=text.replace(reset,'fx_direct_id==SIZE_MAX && '+reset)
+    nav.write_text(text.replace('*group == PILOT_GROUP_ID','fx_is_group(*group)'))
+    edit('cur_grp == PILOT_GROUP_ID','fx_is_group(cur_grp)')
+    edit('*grp_p == PILOT_GROUP_ID','fx_is_group(*grp_p)')
+    assert s.count('*grp_p != PILOT_GROUP_ID')==2
+    s=s.replace('*grp_p != PILOT_GROUP_ID','!fx_is_group(*grp_p)')
+    edit('if (grp != PILOT_GROUP_ID)', 'if (!fx_is_group(grp))')
+    edit('*grp_p = PILOT_GROUP_ID;', '*grp_p = fx_direct_id<FX_GROUPS ? fx_ids[fx_direct_id] : PILOT_GROUP_ID;')
+    anchor='        if (rid == PILOT_RID_MENU_LABEL) {'
+    edit(anchor,"""        if (fx_direct_ready && rid>=FX_NATIVE_RID && rid<FX_NATIVE_RID+FX_GROUPS) {
+            size_t id=rid-FX_NATIVE_RID;
+            g_orig_set_string_cstr(sprite,g_menu_lang==PILOT_LANG_ZH ? fx_groups[id].zh : fx_groups[id].en);
+            return;
+        }
+"""+anchor)
+    anchor='                g_active_page = resolve_page(&g_pilot_root_page);'
+    edit(anchor,anchor+"""
+                fx_direct_id=fx_direct_index(*grp_p);
+                for(size_t i=0;i<fx_root_count;i++) if(fx_root_order[i]==fx_direct_id) {
+                    g_saved_root_item=PILOT_ITEM_ID_BASE+(uint32_t)i;
+                    g_active_page=resolve_page(&fx_pages[fx_direct_id]);
+                    break;
+                }""")
+    anchor='        *(uintptr_t *)(slot + 0x08ull) = (uintptr_t)g_item_descs[i];\n    }'
+    edit(anchor,anchor+"""
+    if(fx_direct_id<FX_GROUPS)
+        memcpy(fx_desc[fx_direct_id]+APPFW_DESC_COUNT_OFF,g_desc+APPFW_DESC_COUNT_OFF,
+               sizeof g_desc-APPFW_DESC_COUNT_OFF);""")
+    edit('g_page_stack_depth > 0 &&', 'g_page_stack_depth > 0 &&\n        !(fx_direct_id<FX_GROUPS && g_active_page==&fx_pages[fx_direct_id]) &&')
+    edit('static void reset_pilot_293_state(void)\n{','static void reset_pilot_293_state(void)\n{\n    fx_direct_id=SIZE_MAX;')
 p.write_text(s)
