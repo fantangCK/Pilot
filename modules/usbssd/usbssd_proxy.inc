@@ -44,6 +44,10 @@
 #define USBP_DEV_SETPGTYPE    0x7e8u  /* FX30-specific (A7M4: 0x7f0) */
 #define USBP_DEV_DIRSLOT      0x678u
 #define USBP_DEV_PGMODE       0x67cu
+#define USBP_DEV_SETPGTYPE_PRIV 0x7f8u /* driver-private setpgtype impl;
+     * generic open zeroes it and post-open validation (MediaCommon
+     * 0x19e74) rejects the device when it stays NULL. dummy_open
+     * installs the default impl at VA 0x25d60. */
 
 /* ---- FX30-verified rootdevctrl fields (mediaproxy-evidence.md 搂8) ---- */
 #define USBP_ROOT_DEVINFO     0x68u   /* -> rdevinfo; rdevinfo+8 = dev_name */
@@ -78,6 +82,7 @@ typedef struct {
     _Atomic uint32_t requests, attempts, failures, releases, detaches;
     _Atomic uint32_t pg_calls, pg_errs, pg_cmd_mask, pg_last_rc;
     _Atomic uintptr_t um_caller, rl_caller; /* return addresses for forensics */
+    uintptr_t setpgtype_dflt;  /* libMediaCommon base + 0x25d60, set by installer */
     _Atomic(uint8_t *) root;
     uint32_t saved_idx;
     void *saved_path, *saved_unmount, *saved_power, *saved_exist;

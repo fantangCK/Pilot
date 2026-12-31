@@ -254,6 +254,11 @@ static uint32_t usbp_open_reserved(void *devctrl,int *target)
     usbp_stock.updateinfo_supportasync(devctrl);
     *(uint32_t *)(dev + USBP_DEV_DIRSLOT) = 8u; /* dirEntry idle, per A7M4 */
     *(uint32_t *)(dev + USBP_DEV_PGMODE) = 0u;
+    /* Post-open validation at MediaCommon 0x19e74 requires dev+0x7f8
+     * (driver-private setpgtype impl) non-NULL; generic open zeroed it
+     * and stock rm_open would have installed the slot driver's impl.
+     * Use the same default impl dummy_open installs. */
+    *(void **)(dev + USBP_DEV_SETPGTYPE_PRIV) = (void *)g_usbp.setpgtype_dflt;
 
     /* vtable: keep whatever the generic open pre-installed (stock default
      * implementations) for the IO path; passthrough in v1. Only the slots

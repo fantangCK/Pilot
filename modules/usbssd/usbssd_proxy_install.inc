@@ -34,6 +34,8 @@
                                          * called by InfraMediaDetectThreadRM::
                                          * Update (0xfc88) — the path that
                                          * produced the real-device detach. */
+#define USBPVA_SETPGTYPE_DFLT 0x25d60UL /* default setpgtype impl installed by
+                                         * mcmn_drv_dummy_open at dev+0x7f8 */
 #define USBPVA_NAME_RM1     0x4f698UL
 #define USBPVA_NAME_RM2     0x4f6a4UL
 #define USBPVA_NAME_RM3     0x4f6b0UL

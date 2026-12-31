@@ -142,6 +142,7 @@ static uint32_t usbp_install_run(void)
 
     g_usbp_install.base = usbp_inst_plat->find_base("libInfraMediaCommon.so", &g_usbp_install.text_end);
     if (!g_usbp_install.base) { usbp_refuse("lib base not found"); return 0; }
+    g_usbp.setpgtype_dflt = g_usbp_install.base + USBPVA_SETPGTYPE_DFLT;
     if (!usbp_resolve()) return 0;
     if (!usbp_verify_table()) return 0;
     if (!usbp_verify_prologs()) return 0;
