@@ -95,6 +95,8 @@ static const char *ses_start_click(void);
 static const char *ses_stop_click(void);
 static const char *ses_slot_click(void);
 static const char *ses_state_label(void);
+static const char *det_click(uint32_t);
+static const char *det_status_text(uint32_t);
 #endif
 static void usbssd_command(PilotUiOption *, void *);
 static PilotUiOption usbssd_options[] = {
@@ -130,8 +132,18 @@ static PilotUiOption usbssd_options[] = {
      .action_text = "Check slot", .on_change = usbssd_command},
     {.label = "USB SSD Eject", .kind = PILOT_UI_OPT_ACTION,
      .action_text = "Check", .on_change = usbssd_command},
+#if PILOT_USBSSD_POWER_LAB && PILOT_USBSSD_LAN_RO
+    {.label = "Card Slot 1", .kind = PILOT_UI_OPT_ACTION,
+     .action_text = "?", .on_change = usbssd_command},
+    {.label = "Card Slot 2", .kind = PILOT_UI_OPT_ACTION,
+     .action_text = "?", .on_change = usbssd_command},
+#endif
 };
-enum { PHOTO_ROW=9, SLOT_ROW=10, EJECT_ROW=11 };
+enum { PHOTO_ROW=9, SLOT_ROW=10, EJECT_ROW=11,
+#if PILOT_USBSSD_POWER_LAB && PILOT_USBSSD_LAN_RO
+       DET1_ROW=12, DET2_ROW=13
+#endif
+};
 
 static void usbssd_render(const SsdReply *r)
 {
@@ -161,9 +173,18 @@ static void usbssd_command(PilotUiOption *o,void *unused)
     (void)unused;
     if (!o || !o->label) return;
     int i=!strcmp(o->label,"USB SSD Record") ? 0 : !strcmp(o->label,"USB SSD Slot") ? SLOT_ROW :
-          !strcmp(o->label,"USB SSD Eject") ? EJECT_ROW : -1;
+          !strcmp(o->label,"USB SSD Eject") ? EJECT_ROW :
+#if PILOT_USBSSD_POWER_LAB && PILOT_USBSSD_LAN_RO
+          !strcmp(o->label,"Card Slot 1") ? DET1_ROW :
+          !strcmp(o->label,"Card Slot 2") ? DET2_ROW :
+#endif
+          -1;
     if (i<0) return;
 #if PILOT_USBSSD_POWER_LAB && PILOT_USBSSD_LAN_RO
+    if (i==DET1_ROW || i==DET2_ROW) {
+        o->action_text=det_click(i==DET1_ROW?USBP_RMIDX_SLOT1:USBP_RMIDX_SLOT2);
+        return;
+    }
     /* A confirmation authorizes only the operation the user saw. */
     int state=g_ses.state;
     long long now=tick();
@@ -252,6 +273,7 @@ static void usbssd_command(PilotUiOption *o,void *unused)
 #if PILOT_USBSSD_POWER_LAB
 #include "usbssd_hostup.inc"
 #include "usbssd_session.inc"
+#include "usbssd_detect.inc"
 #endif
 #else
 #include "usbssd_test.inc"
@@ -304,6 +326,7 @@ static void usbssd_refresh(PilotUiOption *o, void *unused)
     (void)unused;
 #if PILOT_USBSSD_POWER_LAB && PILOT_USBSSD_LAN_RO
     ses_cancel_confirm();
+    det_confirm=-1;
 #endif
 #if PILOT_USBSSD_LAN_RO
     if (o && o->label && !strcmp(o->label,"USB Host Status")) {
@@ -338,6 +361,8 @@ static void usbssd_refresh(PilotUiOption *o, void *unused)
 #if PILOT_USBSSD_POWER_LAB && PILOT_USBSSD_LAN_RO
     snprintf(row[0],sizeof row[0],"%s",ses_state_label());
     usbssd_options[SLOT_ROW].action_text=g_ses.target_rm_idx==USBP_RMIDX_SLOT1 ? "Target: slot 1" : "Target: slot 2";
+    usbssd_options[DET1_ROW].action_text=det_status_text(USBP_RMIDX_SLOT1);
+    usbssd_options[DET2_ROW].action_text=det_status_text(USBP_RMIDX_SLOT2);
 #if PILOT_USBSSD_EVENT_RO
     usbssd_options[EJECT_ROW].action_text=g_ses.state==USBSES_ONLINE?"Request OUT":ses_state_label();
 #else

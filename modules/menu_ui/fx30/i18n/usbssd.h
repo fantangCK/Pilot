@@ -12,6 +12,8 @@
 #define FX_USB_EJECT "弹出 SSD"
 #define FX_USB_DISK_STATUS "USB 硬盘状态"
 #define FX_USB_PHOTO "照片外存"
+#define FX_USB_CARD1 "卡槽 1 连接"
+#define FX_USB_CARD2 "卡槽 2 连接"
 typedef struct PilotUsbSsdStrings {
     const char *opt_record;
     const char *opt_status;
@@ -25,6 +27,8 @@ typedef struct PilotUsbSsdStrings {
     const char *opt_photo;
     const char *opt_slot;
     const char *opt_eject;
+    const char *opt_card1;
+    const char *opt_card2;
 } PilotUsbSsdStrings;
 
 static const PilotUsbSsdStrings k_usbssd_strings[2] = {
@@ -41,6 +45,8 @@ static const PilotUsbSsdStrings k_usbssd_strings[2] = {
         .opt_photo        = "USB SSD Photo",
         .opt_slot         = "USB SSD Slot",
         .opt_eject        = "USB SSD Eject",
+        .opt_card1        = "Card Slot 1",
+        .opt_card2        = "Card Slot 2",
     },
     [PILOT_UI_LANG_ZH] = {
         .opt_record       = FX_USB_RECORD,
@@ -55,6 +61,8 @@ static const PilotUsbSsdStrings k_usbssd_strings[2] = {
         .opt_photo        = "SSD 照片",
         .opt_slot         = FX_USB_SLOT,
         .opt_eject        = FX_USB_EJECT,
+        .opt_card1        = FX_USB_CARD1,
+        .opt_card2        = FX_USB_CARD2,
     },
 };
 

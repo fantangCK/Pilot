@@ -14,7 +14,7 @@ cc -std=c11 -Wall -Wextra -Werror -DPILOT_MODEL_FX30 -I"$src/patch" -I"$ui" \
     "$(dirname "$0")/../modules/tests/test_menu_i18n.c" -o "$t/test-i18n"
 "$t/test-i18n"
 bash "$ui/build.sh" "$t/base.so"
-echo "3a9f6c73e77a85b0d6580118e4a06cbb3264ec32a820ef818278680c5c6fd862  $t/base.so" | sha256sum -c -
+echo "1d144731e9ee472364c2762e9863a22411f6ca3ef0c076ef924d20e4b18e95bd  $t/base.so" | sha256sum -c -
 python3 - "$ui/pilot_menu_ui.c" <<'PY'
 from pathlib import Path
 import sys

@@ -15,8 +15,12 @@ static const char *fx30_menu_text(const char *module, const char *value, int zh)
         return value;
     }
     if (!strcmp(module,"pilot_usbssd.so")) {
+        /* Legacy SSD sessions report RO even when the media proxy opens read/write. */
+        if (!strcmp(value,"RO event? Again")) return zh ? "再按一次读写挂载" : "Mount R/W? Again";
+        if (!strcmp(value,"RO: RM2 linked")) return zh ? "卡槽 2 已挂载" : "Slot 2 linked";
+        if (!strcmp(value,"RO: IN queued")) return zh ? "等待挂载" : "Mount pending";
         static const struct { const char *en,*cn; } usb[] = {
-            {"SES: ejecting","SES：弹出中"},{"Stop session first","请先停止会话"},
+            {"SES: ejecting","正在弹出"},{"Stop session first","请先停止会话"},
             {"Check physical cards","检查实体卡"},{"Need Slot 1 SD","卡槽 1 需要 SD 卡"},
             {"SSD disconnected","SSD 已断开"},{"USB restore failed","USB 恢复失败"},
             {"Need movie standby","请进入视频待机"},{"Exit USB-LAN","请退出 USB 网络"},
@@ -28,15 +32,15 @@ static const char *fx30_menu_text(const char *module, const char *value, int zh)
             {"Proxy: no request","代理：无请求"},{"Proxy: open failed","代理：打开失败"},
             {"Proxy: released","代理：已释放"},{"Proxy: requested","代理：已请求"},
             {"Proxy: root only","代理：仅根节点"},{"Proxy: open","代理：已打开"},
-            {"SES: off","SES：关闭"},
-            {"SES: powering up","SES：上电中"},
-            {"SES: online","SES：在线"},
-            {"SES: stopping","SES：停止中"},
+            {"SES: off","未挂载"},
+            {"SES: powering up","上电中"},
+            {"SES: online","会话在线"},
+            {"SES: stopping","正在停止"},
             {"USB recovery required","需要 USB 恢复"},
             {"SES unavailable","SES 不可用"},
             {"SES start? Again","启动 SES？再按一次"},
             {"Eject? Again","弹出？再按一次"},
-            {"RO event? Again","只读事件？再按一次"},
+            {"Need movie STBY","请进入视频待机"},
             {"Request OUT","请求弹出"},
             {"Ejected","已弹出"},
             {"Ejecting","弹出中"},
@@ -50,6 +54,11 @@ static const char *fx30_menu_text(const char *module, const char *value, int zh)
             {"Target: slot 2","目标：槽位 2"},
             {"Slot 1","槽位 1"},
             {"Slot 2","槽位 2"},
+            {"Linked","已连接"},
+            {"Detached","已断开"},
+            {"No card","无卡"},
+            {"Detach? Again","断开？再按一次"},
+            {"Detect N/A","检测不可用"},
             {"Invalid slot","无效槽位"},
             {"Slot 1 reserved","槽位 1 保留"},
             {"Slot 2 occupied","槽位 2 被占用"},
@@ -81,7 +90,7 @@ static const char *fx30_menu_text(const char *module, const char *value, int zh)
             {"Linking SSD","正在连接 SSD"},
             {"Checking exFAT","正在检查 exFAT"},
             {"Suspended","已挂起"},
-            {"Turn SSD off first","请先关闭 SSD 外录"},
+            {"Turn SSD off first","请先弹出 SSD"},
             {"Check SSD state","请检查 SSD 状态"},
             {"Check USB recovery","请检查 USB 恢复状态"},
             {"Request rejected","请求被拒绝"},
@@ -204,6 +213,9 @@ static const char *fx30_menu_text(const char *module, const char *value, int zh)
             if(option_text_matches(value,photo[i].en,photo[i].cn)) return zh?photo[i].cn:photo[i].en;
     }
     if (!strcmp(module,"pilot_menu_layout.so")) {
+#ifdef FX_DIRECT_GROUPS
+        if (!strcmp(value,"Reload Layout")) return zh ? "刷新菜单布局" : "Refresh Layout";
+#endif
         static const struct { const char *en,*cn; } layout[]={
             {"Reload Layout","重载菜单布局"},{"Default Layout","临时恢复默认布局"},
             {"This session","仅本次"},{"JSON loaded","布局已加载"},{"Default","默认布局"},
@@ -309,6 +321,29 @@ static const char *fx30_menu_text(const char *module, const char *value, int zh)
             return zh ? entries[i].cn : entries[i].en;
     return value;
 }
+
+#ifdef FX_DIRECT_GROUPS
+/* USB SSD Status: "<host> / <disk state> <node>". Enumeration is not a mount. */
+static const char *fx_ssd_connection(const char *raw,int zh)
+{
+    if(!raw || !strcmp(raw,"Read")) return zh ? "刷新" : "Refresh";
+    const char *disk=strstr(raw," / ");
+    if(!disk) return zh ? "状态未知" : "Unknown";
+    disk+=3;
+    static const struct { const char *state,*en,*cn; } states[]={
+        {"Disk found","Connected","已连接"}, {"No USB disk","No disk","未连接"},
+        {"Mounted RO","Read-only","只读"}, {"Mounted RW","Mounted","已挂载"},
+        {"MSC, no block","Not ready","未就绪"}, {"No capacity","No capacity","无容量"},
+        {"Multiple disks/mounts","Conflict","多盘冲突"}, {"Disk probe failed","Read error","检测失败"}
+    };
+    for(size_t i=0;i<sizeof states/sizeof *states;i++) {
+        size_t n=strlen(states[i].state);
+        if(!strncmp(disk,states[i].state,n) && (!disk[n] || disk[n]==' '))
+            return zh ? states[i].cn : states[i].en;
+    }
+    return zh ? "状态未知" : "Unknown";
+}
+#endif
 
 static PilotOptionText fx30_option_text(const char *module, const PilotUiOption *opt)
 {

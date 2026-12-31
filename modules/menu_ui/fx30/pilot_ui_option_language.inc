@@ -82,6 +82,8 @@ static PilotOptionText pilot_option_text(const char *module, const PilotUiOption
         LABEL(opt_photo);
         LABEL(opt_slot);
         LABEL(opt_eject);
+        LABEL(opt_card1);
+        LABEL(opt_card2);
     }
 #undef ENUM
 #undef LABEL

@@ -21,6 +21,8 @@ typedef struct PilotUsbSsdStrings {
     const char *opt_photo;
     const char *opt_slot;
     const char *opt_eject;
+    const char *opt_card1;
+    const char *opt_card2;
 } PilotUsbSsdStrings;
 
 static const PilotUsbSsdStrings k_usbssd_strings[2] = {
@@ -37,6 +39,8 @@ static const PilotUsbSsdStrings k_usbssd_strings[2] = {
         .opt_photo        = "USB SSD Photo",
         .opt_slot         = "USB SSD Slot",
         .opt_eject        = "USB SSD Eject",
+        .opt_card1        = "Card Slot 1",
+        .opt_card2        = "Card Slot 2",
     },
     [PILOT_UI_LANG_ZH] = {
         .opt_record       = "SSD 外录开关",
@@ -51,6 +55,8 @@ static const PilotUsbSsdStrings k_usbssd_strings[2] = {
         .opt_photo        = "SSD 照片",
         .opt_slot         = "SSD 槽位",
         .opt_eject        = "弹出 SSD",
+        .opt_card1        = "卡槽 1 连接",
+        .opt_card2        = "卡槽 2 连接",
     },
 };
 
