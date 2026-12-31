@@ -18,7 +18,8 @@ case "$name" in
         flags+=(-DPILOT_LOOK_TONE -DPILOT_TONE_HEADER="\"$(realpath "$data/look-engine-data.h")\"") ;;
       *) echo 'PILOT_LOOK_TONE must be 0 or 1' >&2; exit 2 ;;
     esac ;;
-  fan|rawvideo) ;;
+  rawvideo) ;;
+  fan) libs=(-l:libpthread.so.0); flags+=(-Wl,-z,nodelete) ;;
   grid) export PILOT_MODEL=${PILOT_MODEL:-fx30}; exec bash "$root/grid/build.sh" "${@:2}" ;;
   usbssd)
     libs=(-l:libpthread.so.0); flags+=(-Wl,-z,nodelete)

@@ -218,6 +218,12 @@ int main(int argc,char **argv) {
     assert(pilot_handle_opt_list_click(NULL,4) && called==checks);
     g_pilot_2a7_mod_idx=8; g_pilot_2a7_row_idx=0; pilot_2a7_apply_selection(0);
     assert(called==&fan && fan.value==1);
+    PilotUiOption old_fan=fan;
+    static const char *const fan_modes[]={"Native","Boost","Follow Sony"};
+    fan.kind=PILOT_UI_OPT_ENUM; fan.choices=fan_modes; fan.choice_count=3;
+    pilot_2a7_apply_selection(2); assert(called==&fan && fan.value==2);
+    pilot_2a7_apply_selection(0); assert(called==&fan && fan.value==0);
+    fan=old_fan;
     g_active_page=resolve_page(&fx_pages[0]);
     pilot_2a7_apply_selection(1); assert(!video[0].value);
     g_pilot_2a7_mod_idx=2; pilot_2a7_apply_selection(1); assert(video[0].value==1);

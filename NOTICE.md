@@ -8,6 +8,7 @@ Pilot 与 [FireHydrant](https://github.com/Himpq/FireHydrant) 分仓维护，许
 
 | Contributor / 贡献者 | Research and tools / 研究与工具 |
 | --- | --- |
+| [t2r05](https://github.com/t2r05) | [fx30-fan-control](https://github.com/t2r05/fx30-fan-control/tree/64c8aacdbdc933e1ab9b156f69d4b58ccadba596) (GPL-3.0-only): following Sony’s four native fan policies in Still standby via UPM. 感谢 t2r05 分享 FX30 照片待机跟随原厂四档风扇策略的设计与实机观察。 |
 | FX30 6.01 port | `fx30-fw-search/pilot` SDB target checks, UPM temperature and Still fan observations. [FX30 Thermal](modules/fx30_thermal/README.md) and [FX30 Monitor replay](modules/pilot_canvas/tests/fx30/README.md) adapt the NTC table and metering curves from [Pilot Canvas](modules/pilot_canvas/canvas_cp_sensors.c) by Himpq (MIT). |
 | ArcaneLantern & [resaviewsgit](https://github.com/resaviewsgit) (Instagram @resaviews) | ArcaneLantern published [A7 IV OpenGate and 5.7K research](https://github.com/ArcaneLantern/a7iv-open-gate-test) and the [A6700 OpenGate designs](https://github.com/ArcaneLantern/a6700-open-gate-test) referenced by [VideoModes](modules/video_modes/README.md). resaviewsgit shared the initial A6700 port. ArcaneLantern 公开了 A7 IV OpenGate 与 5.7K 研究，以及 VideoModes 参考的 A6700 4K 与 5.76K OpenGate 设计。resaviewsgit 分享了最初的 A6700 移植。 |
 | ma1co | [fwtool.py](https://github.com/ma1co/fwtool.py) for firmware extraction and [Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE) for USB/PTP research. 固件解包、USB/PTP 会话与鉴权研究。 |

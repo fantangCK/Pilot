@@ -12,6 +12,11 @@ int main(void) {
     for (int i=0;i<4;i++) {
         int zh=i%2;
         g_menu_lang=zh?PILOT_LANG_ZH:PILOT_LANG_EN;
+        static const char *const fan_modes[]={"Native","Boost","Follow Sony"};
+        PilotUiOption fan={.label="Still Fan",.kind=PILOT_UI_OPT_ENUM,.choices=fan_modes,.choice_count=3};
+        PilotOptionText ft=fx30_option_text("pilot_fan.so",&fan);
+        assert(!strcmp(ft.choices[0],zh?"不接管":"Native") && !strcmp(ft.choices[1],zh?"强制散热":"Boost") &&
+               !strcmp(ft.choices[2],zh?"跟随原厂":"Follow Sony"));
         static const char *const lcd_modes[]={"Off","Original","Adjusted","Split A/B"};
         PilotUiOption lcd={.label="Reference Chart",.kind=PILOT_UI_OPT_ENUM,.choices=lcd_modes,.choice_count=4};
         PilotOptionText chart=fx30_option_text("pilot_lcdcal.so",&lcd);
