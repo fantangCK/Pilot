@@ -112,7 +112,7 @@ done
 cd "$out"
 mkdir -p modules/pilot_playback modules/pilot_fan modules/pilot_checks
 printf '%s\n' '{"title_en":"System Diagnostics","title_zh":"系统诊断","description_en":"Temperature, LCD table and SDB read-only checks; no display or network changes.","description_zh":"只读系统检查。"}' > modules/pilot_checks/config.json
-printf '%s\n' '{"title_en":"Fan Control","title_zh":"风扇控制","description_en":"Still Fan On/Off. Sony settings unchanged.","description_zh":"静态拍摄风扇开关，不改原厂设置。"}' > modules/pilot_fan/config.json
+printf '%s\n' '{"title_en":"Fan Control","title_zh":"风扇控制","description_en":"Still Fan: Native, Boost or Follow Sony. Sony settings unchanged.","description_zh":"照片风扇：不接管、强制散热、跟随原厂，不改原厂设置。"}' > modules/pilot_fan/config.json
 printf '%s\n' '{"title_en":"Playback and Display","title_zh":"回放与显示","description_en":"Open Gate playback and 3:2 display.","description_zh":"OG回放与显示。"}' > modules/pilot_playback/config.json
 mkdir -p modules/pilot_videomodel modules/pilot_raw modules/pilot_burst
 if [[ ${PILOT_RAW_NATIVE_ONLY:-2} == 1 ]]; then
@@ -216,7 +216,7 @@ RAMFX-derived camera features:
   pilot_looks.so     Creative Look menu
 
 Other Pilot features:
-  pilot_fan.so       Still Fan On/Off (experimental)
+  pilot_fan.so       Still Fan: Native / Boost / Follow Sony (experimental)
   pilot_checks.so    read-only LCD and SDB checks
   Optional pilot_canvas.so: includes OPD scopes with matching FX30 MenuUI
   Optional pilot_lcdcal.so: Canvas reference chart and config.txt draft. No panel writes.

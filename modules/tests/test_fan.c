@@ -1,7 +1,7 @@
 #include "../fan/pilot_fan.c"
 #include <assert.h>
-static unsigned char buf[208], reply[64], event[8];
-static int mode=2, rec, heat, policy, writes, fail_send, fail_recv, reads, switch_at, queues;
+static unsigned char command[8], buf[208], reply[64], event[8];
+static int mode=2, rec, heat, policy, writes, fail_send, fail_recv, reads, switch_at, queues, releases, race;
 static int dynamic(unsigned op,unsigned group,uintptr_t arg){
     if(op==0x2a){assert(group==0x92);*(uint32_t *)arg=123;queues++;}
     else {assert(op==0x4a && arg==123);queues--;}
@@ -10,10 +10,16 @@ static int dynamic(unsigned op,unsigned group,uintptr_t arg){
 static int alloc_msg(uint32_t route,void **p,unsigned n,int timeout){
     assert(timeout==1);
     assert((route==0x80920871 && n==208)||(route==0x80920915 && n==8));
-    *p=buf;return 0;
+    if(n==8){
+        if(race==1)policy=2;
+        if(race==2)rec=1;
+        if(race==3)heat=1;
+        if(race==4)mode=1;
+    }
+    *p=n==8?command:buf;return 0;
 }
 static int send_msg(uint32_t route,void *p){
-    assert(p==buf);
+    assert(p==(route==0x80920915?command:buf));
     if(route==0x80920915){if(fail_send)return -1;memcpy(event,p,8);writes++;return 0;}
     assert(buf[32]==0x72 && buf[33]==1 && buf[34]==0x92 && buf[164]==123);
     reads++; if(switch_at==reads)mode=1;
@@ -24,7 +30,7 @@ static int send_msg(uint32_t route,void *p){
 }
 static int receive(uint32_t q,void **p,int t){assert(q==123 && t>0);*p=reply;return fail_recv;}
 static int msg_size(void *p){assert(p==reply);return sizeof reply;}
-static int release(uint32_t q,void *p){(void)q;(void)p;return 0;}
+static int release(uint32_t q,void *p){if(q==0x80920915){assert(p==command);releases++;}return 0;}
 static unsigned char image[0x2000];
 static unsigned gate_writes, fail_verify, reject;
 static void put(uintptr_t a,uint64_t v,size_t n){memcpy(image+(a-FAN_PARENT),&v,n);}
@@ -65,7 +71,7 @@ static void test_native(int argc,char **argv){
 int main(int argc,char **argv){
     test_native(argc,argv);
     const struct fan_osal s={dynamic,alloc_msg,send_msg,receive,msg_size,release};
-    assert(sizeof fan_page/sizeof *fan_page==1 && fan_page[0].kind==PILOT_UI_OPT_BOOL);
+    assert(sizeof fan_page/sizeof *fan_page==1 && fan_page[0].kind==PILOT_UI_OPT_ENUM && fan_page[0].choice_count==3);
     assert(!strcmp(fan_page[0].label,"Still Fan") && !fan_page[0].value);
     assert(!fan_request(&s,1) && !memcmp(event,"\1\0\0\200\1\3\0\0",8));
     assert(!fan_request(&s,0) && !memcmp(event,"\1\0\0\200\2\0\0\0",8));
@@ -99,5 +105,34 @@ int main(int argc,char **argv){
     fan_page[0].value=1;fan_select(fan_page,NULL);
     fan_page[0].value=0;fan_select(fan_page,NULL);
     assert(fan_requested && fan_page[0].value==1 && writes==13 && !queues);
-    puts("OK: single Still Fan switch, UPM GET, fan-only events, mode race and failure gates");
+    fan_requested=2; fan_last=-1;
+    for(policy=0;policy<4;policy++){
+        int before=writes;
+        assert(!fan_tick() && writes==before+1 && event[4]==1 && event[5]==policy);
+        assert(!fan_tick() && writes==before+1);
+    }
+    policy=3;mode=1;assert(!fan_tick() && writes==17);
+    mode=2;assert(!fan_tick() && writes==18);
+    rec=1;assert(!fan_tick());rec=0;heat=1;assert(!fan_tick());heat=0;
+    fail_recv=1;assert(fan_tick());fail_recv=0;
+    assert(writes==18 && !queues);
+    for(race=1;race<=4;race++){
+        int old=releases;mode=2;rec=heat=0;policy=1;
+        assert(fan_tick() && releases==old+1 && writes==18 && !queues);
+    }
+    race=0;mode=2;fail_send=1;assert(fan_tick());fail_send=0;
+    assert(!fan_tick() && writes==19);
+    mode=1;fan_page[0].value=0;fan_select(fan_page,NULL);
+    assert(!fan_requested && !fan_page[0].value && writes==19 && !queues);
+    mode=2;fan_page[0].value=2;fan_select(fan_page,NULL);
+    assert(fan_page[0].value==2 && writes==20);
+    memset(controller,0,sizeof controller);fan_page[0].value=0;fan_select(fan_page,NULL);
+    assert(!fan_page[0].value && writes==21 && event[4]==2 && event[5]==1 && !queues);
+    for(int i=0;i<200;i++){
+        pthread_mutex_lock(&fan_lock);int running=fan_running;pthread_mutex_unlock(&fan_lock);
+        if(!running)break;
+        nanosleep(&(struct timespec){0,10000000L},NULL);
+    }
+    pthread_mutex_lock(&fan_lock);assert(!fan_running && writes==21);pthread_mutex_unlock(&fan_lock);
+    puts("OK: Still Fan policies, change suppression, cancellation, races and error gates");
 }

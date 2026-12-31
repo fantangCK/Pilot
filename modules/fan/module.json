@@ -1,7 +1,7 @@
 {
   "name": "Fan Control",
-  "description": "Still Fan On/Off; leaves Sony Fan Control unchanged",
-  "version": "0.2.0-test.1",
+  "description": "Still Fan: Native, Boost or Follow Sony; leaves Sony Fan Control unchanged",
+  "version": "0.3.0-test.1",
   "abi": 2,
   "devices": [
     "fx30"

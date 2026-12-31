@@ -316,6 +316,13 @@ static PilotOptionText fx30_option_text(const char *module, const PilotUiOption 
     int zh=g_menu_lang==PILOT_LANG_ZH;
     text.label=fx30_menu_text(module,text.label,zh);
     /* Keep grouped and full menus consistent without changing the pinned base. */
+    if(zh && module && !strcmp(module,"pilot_fan.so") && opt && opt->label &&
+       !strcmp(opt->label,"Still Fan") && opt->kind==PILOT_UI_OPT_ENUM &&
+       opt->choice_count==3 && opt->choices && opt->choices[0] && opt->choices[1] && opt->choices[2] &&
+       !strcmp(opt->choices[0],"Native") && !strcmp(opt->choices[1],"Boost") && !strcmp(opt->choices[2],"Follow Sony")) {
+        static const char *const fan_zh[]={"不接管","强制散热","跟随原厂"};
+        text.choices=fan_zh;
+    }
     if(zh && module && !strcmp(module,"pilot_usbssd.so") && opt->label) {
         if(!strcmp(opt->label,"USB Disk Status")) text.label=FX_USB_DISK_STATUS;
         if(!strcmp(opt->label,"USB SSD Photo")) text.label=FX_USB_PHOTO;
