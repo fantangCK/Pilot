@@ -42,6 +42,7 @@
 #define USBP_DEV_AWRITEV      0x7c8u
 #define USBP_DEV_AFLUSH       0x7d8u
 #define USBP_DEV_SETPGTYPE    0x7e8u  /* FX30-specific (A7M4: 0x7f0) */
+#define USBP_DEV_UPSTATUS     0x6e8u  /* updatestatus vtable slot */
 #define USBP_DEV_DIRSLOT      0x678u
 #define USBP_DEV_PGMODE       0x67cu
 #define USBP_DEV_SETPGTYPE_PRIV 0x7f0u /* driver-private setpgtype impl
@@ -86,6 +87,12 @@ typedef struct {
     _Atomic uintptr_t um_caller, rl_caller; /* return addresses for forensics */
     uintptr_t setpgtype_dflt;  /* libMediaCommon base + 0x25d60, set by installer */
     _Atomic uintptr_t rl_f7f8, rl_f768, rl_f134; /* dev fields at release */
+    /* v8 video-crash forensics: saved vtable originals + per-op counters */
+    void *vt_orig_areadv, *vt_orig_awritev, *vt_orig_aflush;
+    void *vt_orig_setpgtype, *vt_orig_suspend, *vt_orig_pgctl, *vt_orig_upstatus;
+    _Atomic uint32_t vt_n_areadv, vt_n_awritev, vt_n_aflush;
+    _Atomic uint32_t vt_n_setpgtype, vt_n_suspend, vt_n_pgctl, vt_n_upstatus;
+    uint32_t async_rc; uintptr_t async_tag;
     _Atomic(uint8_t *) root;
     uint32_t saved_idx;
     void *saved_path, *saved_unmount, *saved_power, *saved_exist;
@@ -113,6 +120,9 @@ typedef struct {
     void *(*memset0)(void *p, size_t n);
 } usbp_plat_t;
 extern const usbp_plat_t *usbp_plat;
+
+/* defined in usbssd_session.inc (same TU, later include) */
+static void ses_log(const char *stage, const char *detail);
 
 /* Resolved stock implementations (dlsym at install time; fixture-injected). */
 typedef struct {

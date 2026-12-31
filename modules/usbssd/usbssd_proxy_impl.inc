@@ -203,6 +203,62 @@ static uint32_t usbp_release(void *devctrl)
     return USBP_OK;
 }
 
+/* v8 video-crash forensics: wrap the public vtable ops the stock video
+ * path issues. An entry log line means the last log.txt record before a
+ * reboot names the op that was in flight. Rare ops log every call; hot
+ * ops log the first few then every 1024th. */
+typedef uint32_t (*usbp_vt6)(void *, uint64_t, uint64_t, uint64_t,
+                             uint64_t, uint64_t);
+static void usbp_vt_note(const char *name, uint32_t n, uint64_t a1, uint64_t a2)
+{
+    char b[128];
+    snprintf(b, sizeof b, "vt %s n=%u a1=%#lx a2=%#lx", name, n,
+             (unsigned long)a1, (unsigned long)a2);
+    ses_log("proxy", b);
+}
+static uint32_t usbp_vt_call(void *dev, uint64_t a1, uint64_t a2, uint64_t a3,
+                             uint64_t a4, uint64_t a5, usbp_vt6 orig,
+                             const char *name, _Atomic uint32_t *cnt, int every)
+{
+    uint32_t n = __atomic_add_fetch(cnt, 1u, __ATOMIC_RELAXED);
+    if (every || n <= 6u || !(n & 0x3ffu))
+        usbp_vt_note(name, n, a1, a2);
+    return orig(dev, a1, a2, a3, a4, a5);
+}
+#define USBP_VT_WRAP(fn, ORIG, CNT, EVERY)                              \
+static uint32_t fn(void *d, uint64_t a1, uint64_t a2, uint64_t a3,      \
+                   uint64_t a4, uint64_t a5)                            \
+{                                                                       \
+    return usbp_vt_call(d, a1, a2, a3, a4, a5,                         \
+                        (usbp_vt6)g_usbp.ORIG, #fn, &g_usbp.CNT, EVERY); \
+}
+USBP_VT_WRAP(usbp_vt_areadv,    vt_orig_areadv,    vt_n_areadv,    0)
+USBP_VT_WRAP(usbp_vt_awritev,   vt_orig_awritev,   vt_n_awritev,   0)
+USBP_VT_WRAP(usbp_vt_aflush,    vt_orig_aflush,    vt_n_aflush,    1)
+USBP_VT_WRAP(usbp_vt_setpgtype, vt_orig_setpgtype, vt_n_setpgtype, 1)
+USBP_VT_WRAP(usbp_vt_suspend,   vt_orig_suspend,   vt_n_suspend,   1)
+USBP_VT_WRAP(usbp_vt_pgctl,     vt_orig_pgctl,     vt_n_pgctl,     1)
+USBP_VT_WRAP(usbp_vt_upstatus,  vt_orig_upstatus,  vt_n_upstatus,  0)
+
+/* Install wrappers once per devctrl; if the slot already holds our
+ * wrapper (re-open after release) keep the saved original. */
+static void usbp_vt_wrap_slot(void **slot, void *ours, void **orig_save)
+{
+    if (*slot == ours) return;
+    *orig_save = *slot;
+    *slot = ours;
+}
+static void usbp_vt_install(uint8_t *dev)
+{
+    usbp_vt_wrap_slot((void **)(dev + USBP_DEV_AREADV),    (void *)usbp_vt_areadv,    &g_usbp.vt_orig_areadv);
+    usbp_vt_wrap_slot((void **)(dev + USBP_DEV_AWRITEV),   (void *)usbp_vt_awritev,   &g_usbp.vt_orig_awritev);
+    usbp_vt_wrap_slot((void **)(dev + USBP_DEV_AFLUSH),    (void *)usbp_vt_aflush,    &g_usbp.vt_orig_aflush);
+    usbp_vt_wrap_slot((void **)(dev + USBP_DEV_SETPGTYPE), (void *)usbp_vt_setpgtype, &g_usbp.vt_orig_setpgtype);
+    usbp_vt_wrap_slot((void **)(dev + USBP_DEV_SUSPEND),   (void *)usbp_vt_suspend,   &g_usbp.vt_orig_suspend);
+    usbp_vt_wrap_slot((void **)(dev + USBP_DEV_PGCTL),     (void *)usbp_vt_pgctl,     &g_usbp.vt_orig_pgctl);
+    usbp_vt_wrap_slot((void **)(dev + USBP_DEV_UPSTATUS),  (void *)usbp_vt_upstatus,  &g_usbp.vt_orig_upstatus);
+}
+
 static uint32_t usbp_open_reserved(void *devctrl,int *target)
 {
     if (!devctrl) return usbp_stock.orig_rm_open(devctrl);
@@ -239,8 +295,10 @@ static uint32_t usbp_open_reserved(void *devctrl,int *target)
     if (fd < 0) return USBP_ERR_IO;
     *(int32_t *)(dev + USBP_DEV_FD) = fd;
 
-    if (usbp_stock.setup_async(devctrl) != 0u)
+    g_usbp.async_rc = usbp_stock.setup_async(devctrl);
+    if (g_usbp.async_rc != 0u)
         *(void **)(dev + USBP_DEV_ASYNCTAG) = (void *)0;
+    g_usbp.async_tag = (uintptr_t)*(void **)(dev + USBP_DEV_ASYNCTAG);
 
     uint64_t sec_sz = 0u, sec_cnt = 0u;
     uint32_t is_ro = 0u;
@@ -277,6 +335,7 @@ static uint32_t usbp_open_reserved(void *devctrl,int *target)
      * we skip it for owned slots, so NULL would fail every PG command
      * including the GetPGState queries that gate the record UI. */
     *(void **)(dev + USBP_DEV_PGCTL_PRIV) = (void *)usbp_pg_ctl_impl;
+    usbp_vt_install(dev);
     __atomic_store_n(&g_usbp.ssd_writable,1u,__ATOMIC_RELEASE);
     g_usbp.mounted[rm_idx] = 1u;
     *(void **)(dev + USBP_DEV_RELEASE) = (void *)usbp_release;

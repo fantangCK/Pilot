@@ -54,6 +54,7 @@ static uint32_t fx_rm_getrmindex(const char *name)
 static uint32_t fx_orig_open(void *d) { (void)d; fx_orig_open_calls++; return 0; }
 static uint32_t fx_orig_mount(void *r, uint32_t f) { (void)r; (void)f; fx_orig_mount_calls++; return 0; }
 static uint32_t fx_orig_reject(const char *n, uint8_t f) { (void)n; (void)f; fx_orig_reject_calls++; return 0; }
+static void ses_log(const char *stage, const char *detail) { (void)stage; (void)detail; }
 
 #include "../usbssd/usbssd_proxy.inc"
 static usbp_plat_t fx_plat = { fx_open64, fx_close, fx_fsync, fx_memset0 };
