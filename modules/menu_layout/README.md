@@ -52,12 +52,14 @@
 | `video` | `videomodel`, `usbssd` |
 | `looks` | `looks` |
 | `monitoring` | `canvas`, `checks`, `grid` |
-| `photo` | `precapture`, `usbssd`。兼容旧布局中的 `checks`，不再显示 ADC14 |
+| `photo` | `precapture`。旧布局中的 `usbssd` 和 `checks` 仍可读取，不显示照片外存和 ADC14 |
 | `playback` | `playback`。配套新版可用 `playback_items` 的 `lcdcal` 行调整 LCD 校色预览位置 |
 | `cooling` | `fan`, `checks` |
 | `wireless` | `sdb` |
 | `diagnostics` | `videomodel`, `checks`, `menu_ui`, `usbssd` |
 | `settings` | 不接受同名模块块字段；v2 用 `settings_items` 排行 |
+
+系统诊断保留视频管线、编码器状态、传感器温度检测（仅检查 CMOS 温度读数是否有效）、ADC14 状态、CP 通信、USB 硬盘状态和导出日志。未加载 USB SSD 模块时省略硬盘项。旧 `diagnostics_items` 可继续使用，已移除的行不显示，也不会映射到其他动作。
 
 `modules` 还接受 `raw`, `burst`, `cardspeed`, `sigma_ui`, `fwverify`, `menu_layout`。如只想将机身监看放第一，使用 `{"version":1,"groups":["monitoring"]}`。
 
@@ -74,3 +76,19 @@
 [SDB 真机更新记录](../../docs/menu-v3.md) `A021B824F2FADA7A`：V3 取消旧版首页重复版本占位，16 个模块均已初始化；首次重启后写入布局，手动重载或下次初始化应用。以下为改动前 15 槽菜单的历史构建记录。`build-sync.sh` 默认 10、加布局 11、再加 Monitor、Grid、SigmaUI 及自动带入的 Canvas 共 15。布局放在原有加载序列之后。默认/布局/组合的 `SHA256SUMS` 摘要前缀分别为 `d642628e2d6ca70d`、`23253d67aa2cde83`、`149d588d3dfe4a09`。编辑配置后原出厂摘要不再匹配；测试自定义文件请用独立副本。
 
 主机测试：`tests/test_menu_layout.c` 检查严格解析及保留上次布局；`tests/test_menu_v3.c` 用真实主机 DSO 和模拟文件接口检查双语、重新编号、回调、选择器、重载、回退、焦点和加载清单不变。`tests/test_grid_module.c` 检查 G1 兼容。只做本地构建，未确认实际机身文件读取、按键、翻页、取景视口、休眠或 WBI 后的行为。无后台重放。
+
+## Native menu entry policy
+
+FX30 的原生 Pilot 入口策略由 `layout.json` 声明，解析器通过
+`pilot_fx30_native_entry_v1(FxNativeEntryPolicy *, size_t)` 导出给 MenuUI。
+
+```json
+"native_entry": {"enabled": true, "menu": "settings", "after": "setup_options"}
+```
+
+`menu_layout.so` 只提供策略，不直接修改 `appFw.so`。`menu_ui.so` 负责校验
+FX30 原生菜单表、确认目标槽位后执行绑定；如果接口不存在、版本不符或槽位校验失败，
+必须保持 Sony 原生菜单不变。旧版布局没有 `native_entry` 时默认关闭。
+`after` 指原厂「设置选项」，不指定可见编号。实验目标是在「12 设置选项」之后新增「13 Pilot」，不是向现有分组追加一行。仅 QEMU 构建 `FX30_QEMU_SETTINGS_13=1` 启用实验；更改入口需冷启动。
+
+QEMU 对照构建：`FX30_QEMU_SETTINGS_13=1` 保留「Pilot → Pilot」，`FX30_QEMU_SETTINGS_13=direct` 将 `groups` 排序后的九个分类直接放入原生列表。未设置变量时保持原构建。直达版导航测试将模拟卡 `compact` 设为 `false`，未加载模块的功能只作占位，不代表功能已启用。原生行顺序在初始化时确定，修改布局后冷启动验证。模拟卡短文件名不应用于真机。

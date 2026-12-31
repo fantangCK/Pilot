@@ -1,6 +1,6 @@
 /* Present registered options in the active language without modifying them. */
 #include "../pilot_canvas/localization.h"
-#include "../usbssd/localization.h"
+#include "i18n/usbssd.h"
 
 typedef struct {
     const char *label;

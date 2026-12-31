@@ -25,6 +25,16 @@ typedef struct {
     uint8_t items[FX_LAYOUT_PAGES][FX_LAYOUT_ITEMS];
 } FxLayout;
 typedef int (*FxLayoutRead)(FxLayout *,size_t);
+#ifndef PILOT_NATIVE_ENTRY_POLICY_DEFINED
+#define PILOT_NATIVE_ENTRY_POLICY_DEFINED 1
+typedef struct {
+    uint32_t version;
+    uint8_t enabled;
+    uint8_t menu_kind; /* 1 = Sony native Settings menu */
+    uint16_t after_setup_options;
+} FxNativeEntryPolicy;
+typedef int (*FxNativeEntryRead)(FxNativeEntryPolicy *,size_t);
+#endif
 static inline unsigned fx_module_id(const char *name) {
     unsigned i=0;
     while(i<FX_LAYOUT_MODULES && (!name || !*name || strcmp(name,fx_layout_modules[i]))) ++i;

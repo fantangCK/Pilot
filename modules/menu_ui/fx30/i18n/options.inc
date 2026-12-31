@@ -16,28 +16,119 @@ static const char *fx30_menu_text(const char *module, const char *value, int zh)
     }
     if (!strcmp(module,"pilot_usbssd.so")) {
         static const struct { const char *en,*cn; } usb[] = {
-            {"SES: off","SES：关闭"},{"SES: powering up","SES：上电中"},
-            {"SES: online","SES：在线"},{"SES: stopping","SES：停止中"},
-            {"USB recovery required","需要 USB 恢复"},{"SES unavailable","SES 不可用"},
-            {"SES start? Again","启动 SES？再按一次"},{"Eject? Again","弹出？再按一次"},
-            {"RO event? Again","只读事件？再按一次"},{"Request OUT","请求弹出"},
-            {"Ejected","已弹出"},{"Ejecting","弹出中"},{"ON: Slot 1","ON: 槽位 1"},
-            {"ON: Slot 2","ON: 槽位 2"},{"Blocked: No host role","未开启 USB 主机模式"},
+            {"SES: ejecting","SES：弹出中"},{"Stop session first","请先停止会话"},
+            {"Check physical cards","检查实体卡"},{"Need Slot 1 SD","卡槽 1 需要 SD 卡"},
+            {"SSD disconnected","SSD 已断开"},{"USB restore failed","USB 恢复失败"},
+            {"Need movie standby","请进入视频待机"},{"Exit USB-LAN","请退出 USB 网络"},
+            {"Host busy","主机忙"},{"Unplug charger","请拔下充电器"},
+            {"Check USB power","检查 USB 供电"},{"P1 high: unplug","端口 1 带电，请拔线"},
+            {"Need idle USB","等待 USB 空闲"},{"Unplug USB disk","请拔下 USB 硬盘"},
+            {"Need auto PM","电源管理需设为自动"},{"PWR: no disk","供电后未见硬盘"},
+            {"Proxy: attempted","代理：已尝试"},{"Proxy: detached","代理：已分离"},
+            {"Proxy: no request","代理：无请求"},{"Proxy: open failed","代理：打开失败"},
+            {"Proxy: released","代理：已释放"},{"Proxy: requested","代理：已请求"},
+            {"Proxy: root only","代理：仅根节点"},{"Proxy: open","代理：已打开"},
+            {"SES: off","SES：关闭"},
+            {"SES: powering up","SES：上电中"},
+            {"SES: online","SES：在线"},
+            {"SES: stopping","SES：停止中"},
+            {"USB recovery required","需要 USB 恢复"},
+            {"SES unavailable","SES 不可用"},
+            {"SES start? Again","启动 SES？再按一次"},
+            {"Eject? Again","弹出？再按一次"},
+            {"RO event? Again","只读事件？再按一次"},
+            {"Request OUT","请求弹出"},
+            {"Ejected","已弹出"},
+            {"Ejecting","弹出中"},
+            {"ON: Slot 1","ON: 槽位 1"},
+            {"ON: Slot 2","ON: 槽位 2"},
+            {"Blocked: No host role","未开启 USB 主机模式"},
             {"Busy","忙"},
-            {"Busy: opening","忙：正在打开"},{"Busy: media open","忙：媒体已打开"},
-            {"Target: slot 1","目标：槽位 1"},{"Target: slot 2","目标：槽位 2"},
-            {"Slot 1","槽位 1"},{"Slot 2","槽位 2"},{"Invalid slot","无效槽位"},
-            {"Slot 1 reserved","槽位 1 保留"},{"Slot 2 occupied","槽位 2 被占用"},
-            {"Slot AP unknown","槽位 AP 未知"},{"Need AP reader","需要 AP 读取"},
-            {"Block list unknown","块列表未知"},{"OFF: No SSD daemon","OFF: 无 SSD 服务"},
-            {"Check SSD daemon","检查 SSD 守护"},{"Not confirmed","未确认"},
-            {"State unknown","状态未知"},{"Unknown","未知"},{"Check slot","检查槽位"},
-            {"Check","检查"},{"Read","读取"},{"Read / Watch","读取/监听"},
-            {"Watch owner","监听所有者"},{"OFF","关"},{"No photo source","无照片源"},
-            {"Mounted RW","已读写挂载"},{"Mounted RO","已只读挂载"},
-            {"Mounted elsewhere","已在别处挂载"},{"Disk found","已发现磁盘"},
-            {"Disk changed or RO","磁盘已变更或只读"},{"Disk probe failed","磁盘探测失败"},
-            {"Eject","弹出"},{"Ejecting","弹出中"},{"External power","外部供电"},
+            {"Busy: opening","忙：正在打开"},
+            {"Busy: media open","忙：媒体已打开"},
+            {"Target: slot 1","目标：槽位 1"},
+            {"Target: slot 2","目标：槽位 2"},
+            {"Slot 1","槽位 1"},
+            {"Slot 2","槽位 2"},
+            {"Invalid slot","无效槽位"},
+            {"Slot 1 reserved","槽位 1 保留"},
+            {"Slot 2 occupied","槽位 2 被占用"},
+            {"Slot AP unknown","槽位 AP 未知"},
+            {"Need AP reader","需要 AP 读取"},
+            {"Block list unknown","块列表未知"},
+            {"OFF: No SSD daemon","OFF: 无 SSD 服务"},
+            {"Check SSD daemon","检查 SSD 守护"},
+            {"Not confirmed","未确认"},
+            {"State unknown","状态未知"},
+            {"Unknown","未知"},
+            {"Check slot","检查槽位"},
+            {"Check","检查"},
+            {"Read","读取"},
+            {"Read / Watch","读取/监听"},
+            {"Watch owner","监听所有者"},
+            {"OFF","关"},
+            {"No photo source","无照片源"},
+            {"Mounted RW","已读写挂载"},
+            {"Mounted RO","已只读挂载"},
+            {"Mounted elsewhere","已在别处挂载"},
+            {"Disk found","已发现磁盘"},
+            {"Disk changed or RO","磁盘已变更或只读"},
+            {"Disk probe failed","磁盘探测失败"},
+            {"Eject","弹出"},
+            {"External power","外部供电"},
+            {"OFF: Check SSD","OFF: 请检查 SSD"},
+            {"Waiting for SSD","等待 SSD"},
+            {"Linking SSD","正在连接 SSD"},
+            {"Checking exFAT","正在检查 exFAT"},
+            {"Suspended","已挂起"},
+            {"Turn SSD off first","请先关闭 SSD 外录"},
+            {"Check SSD state","请检查 SSD 状态"},
+            {"Check USB recovery","请检查 USB 恢复状态"},
+            {"Request rejected","请求被拒绝"},
+            {"Blocked: Target unverified","未验证录制目标"},
+            {"Blocked: Host off","未开启主机模式"},
+            {"Blocked: No USB disk","未见 USB 硬盘"},
+            {"Blocked: Gadget","USB 从设备模式"},
+            {"Blocked: Read-only","硬盘只读"},
+            {"Blocked: No direct mount","硬盘未直接挂载"},
+            {"Blocked: VBUS low","VBUS 低电平"},
+            {"Photo copy off","未开启"},
+            {"Photo copy on","已开启"},
+            {"Reconnect SSD","请重新连接 SSD"},
+            {"Check SSD files","请检查 SSD 文件"},
+            {"USB device mode","USB 从设备模式"},
+            {"No role active","未激活 USB 角色"},
+            {"Host, no hub","主机未枚举"},
+            {"Root hub active","根集线器已枚举"},
+            {"No root hub","未见根集线器"},
+            {"No USB disk","未见 USB 硬盘"},
+            {"Multiple disks/mounts","多个磁盘或挂载点"},
+            {"MSC, no block","存储接口已识别，未见盘"},
+            {"No capacity","未读到容量"},
+            {"ON","开"},
+            {"Host observed","已检测到主机"},
+            {"Host","主机"},
+            {"Host off","主机未开启"},
+            {"Gadget","从设备"},
+            {"Role unknown","角色未知"},
+            {"Bus unknown","总线未知"},
+            {"Host in use","主机占用中"},
+            {"VBUS unknown","供电未知"},
+            {"VBUS low","供电不足"},
+            {"Root hubs only","仅有根集线器"},
+            {"No storage IF","无存储接口"},
+            {"Path mismatch","路径不匹配"},
+            {"Driver unknown","驱动未知"},
+            {"Speed unknown","速率未知"},
+            {"Read-only","只读"},
+            {"Multiple storage IF","多个存储接口"},
+            {"Queue unknown","队列未知"},
+            {"Volume unverified","卷未验证"},
+            {"USB busy","USB 忙"},
+            {"Power not cleared","供电未解除"},
+            {"Check USB cable","检查 USB 线缆"},
+            {"Power unverified","供电未验证"},
+            {"RO test only","仅限只读测试"},
         };
         for (size_t i=0;i<sizeof usb/sizeof usb[0];++i)
             if (option_text_matches(value,usb[i].en,usb[i].cn))
@@ -46,6 +137,10 @@ static const char *fx30_menu_text(const char *module, const char *value, int zh)
     }
     if (!strcmp(module,"pilot_lcdcal.so") || !strcmp(module,"pilot_canvas.so")) {
         static const struct { const char *en,*cn; } lcd[]={
+            {"Apply to Rear LCD","应用到内屏"},{"Restore Original","恢复原始显示"},
+            {"Panel applied","内屏已应用"},{"Panel unavailable","内屏不可用"},
+            {"Reapply","重新应用"},{"Restore","恢复"},{"Restore failed","恢复失败"},
+            {"SIM blocked","试算受阻"},{"SIM unavailable","试算不可用"},
             {"Live View / Photo","取景 / 回放照片"},{"Color Chart","参考色卡"},
             {"Live View Calibration","实时取景校色"},{"Photo Calibration","照片回看校色"},
             {"Last Scene Sample","读取最近采样"},{"No sample","无有效采样"},{"Menu sample","菜单内采样"},
@@ -99,6 +194,7 @@ static const char *fx30_menu_text(const char *module, const char *value, int zh)
     }
     if (!strcmp(module,"pilot_precapture.so")) {
         static const struct { const char *en,*cn; } photo[]={
+            {"S1 WATCH > SD","半按观测"},{"OBSERVE SD? OK AGAIN","再次确认观测"},
             {"Photo state unknown","拍照状态未知"},{"Recording","正在录像"},
             {"RAW drain pending","等待 RAW 缓存释放"},
             {"Hi+ RAW+JPEG / No source","Hi+ RAW+JPEG 未接入预拍源"},
@@ -149,52 +245,14 @@ static const char *fx30_menu_text(const char *module, const char *value, int zh)
             if(option_text_matches(value,grid[i].en,grid[i].cn)) return zh?grid[i].cn:grid[i].en;
         return value;
     }
-    if (!strcmp(module,"pilot_usbssd.so")) {
-        /* Keep the explicit switch state visible; localize only the menu copy. */
-        if (!strcmp(value,"OFF") || !strcmp(value,"ON")) return value;
-        static const struct { const char *en,*cn; } ssd[]={
-            {"OFF: No SSD daemon","OFF: 无 SSD 服务"}, {"OFF: Check SSD","OFF: 请检查 SSD"},
-            {"ON: Slot 1","ON: 槽位 1"}, {"ON: Slot 2","ON: 槽位 2"},
-            {"Check slot","检查槽位"}, {"Slot 1","槽位 1"}, {"Slot 2","槽位 2"},
-            {"Eject","弹出"}, {"Ejecting","正在弹出"}, {"Ejected","已弹出"},
-            {"Waiting for SSD","等待 SSD"}, {"Linking SSD","正在连接 SSD"},
-            {"Checking exFAT","正在检查 exFAT"}, {"Suspended","已挂起"},
-            {"Turn SSD off first","请先关闭 SSD 外录"}, {"Not confirmed","未确认"},
-            {"Check SSD daemon","请检查 SSD 服务"}, {"Check SSD state","请检查 SSD 状态"},
-            {"Check USB recovery","请检查 USB 恢复状态"}, {"State unknown","状态未知"},
-            {"Request rejected","请求被拒绝"}
-        };
-        for(size_t i=0;i<sizeof ssd/sizeof *ssd;i++)
-            if(option_text_matches(value,ssd[i].en,ssd[i].cn)) return zh?ssd[i].cn:ssd[i].en;
-    }
     if ((strcmp(module,"pilot_canvas.so") && strcmp(module,"pilot_precapture.so") &&
-        strcmp(module,"pilot_usbssd.so") && strcmp(module,"pilot_fan.so") && strcmp(module,"pilot_checks.so") &&
+        strcmp(module,"pilot_fan.so") && strcmp(module,"pilot_checks.so") &&
         strcmp(module,"pilot_looks.so") && strcmp(module,"pilot_videomodel.so") &&
         strcmp(module,"pilot_playback.so"))) return value;
     static const struct { const char *en, *cn; } entries[] = {
         {"OPD Anti-Aliasing","示波抗锯齿"}, {"OPD Scope","测光示波器"}, {"OPD Curve","测光曲线"}, {"OPD Source","OPD 数据源"},
         {"No OPD source","无 OPD 数据源"}, {"Waiting for OPD","等待 OPD 数据"}, {"OPD received","已收到 OPD 数据"},
         {"No still source / writer","未接入照片源或写入端"}, {"Blocked","未开放"},
-        {"Blocked: Target unverified","未验证录制目标"}, {"Blocked: Host off","未开启主机模式"},
-        {"Blocked: No USB disk","未见 USB 硬盘"}, {"Blocked: Gadget","USB 从设备模式"},
-        {"Blocked: Read-only","硬盘只读"}, {"Blocked: No direct mount","硬盘未直接挂载"},
-        {"Blocked: No host role","未开启 USB 主机模式"}, {"Blocked: VBUS low","VBUS 低电平"},
-        {"USB SSD Photo","照片外存"}, {"No photo source","未接入原片"},
-        {"Photo copy off","未开启"}, {"Photo copy on","已开启"},
-        {"Reconnect SSD","请重新连接 SSD"}, {"Check SSD files","请检查 SSD 文件"},
-        {"USB SSD Record","SSD 外录开关"}, {"USB SSD Status","USB 角色与磁盘"},
-        {"USB SSD Disk","SSD 设备信息"}, {"USB SSD Transport","SSD 传输链路"},
-        {"USB SSD Slot","SSD 槽位"}, {"USB SSD Eject","弹出 SSD"},
-        {"USB SSD VBUS","USB 供电状态"}, {"USB SSD Bus","USB 总线枚举"},
-        {"USB SSD Preflight","外录预检"},
-        {"USB Host Status","USB 主机状态"}, {"USB Disk Status","USB 硬盘状态"},
-        {"USB device mode","USB 从设备模式"}, {"No role active","未激活 USB 角色"},
-        {"Host, no hub","主机未枚举"},
-        {"Root hub active","根集线器已枚举"}, {"No root hub","未见根集线器"},
-        {"No USB disk","未见 USB 硬盘"}, {"Disk found","已识别硬盘"},
-        {"Mounted RO","已只读挂载"}, {"Mounted RW","已读写挂载"},
-        {"Multiple disks/mounts","多个磁盘或挂载点"}, {"Disk probe failed","硬盘检测失败"},
-        {"MSC, no block","存储接口已识别，未见盘"}, {"No capacity","未读到容量"},
         {"Still Fan","静态拍摄风扇"},
         {"Fan Policy","风扇策略"}, {"Read Fan Policy","读取风扇策略"},
         {"Sony Fan Policy","原厂风扇策略"},
@@ -257,6 +315,11 @@ static PilotOptionText fx30_option_text(const char *module, const PilotUiOption 
     PilotOptionText text=pilot_option_text(module,opt);
     int zh=g_menu_lang==PILOT_LANG_ZH;
     text.label=fx30_menu_text(module,text.label,zh);
+    /* Keep grouped and full menus consistent without changing the pinned base. */
+    if(zh && module && !strcmp(module,"pilot_usbssd.so") && opt->label) {
+        if(!strcmp(opt->label,"USB Disk Status")) text.label=FX_USB_DISK_STATUS;
+        if(!strcmp(opt->label,"USB SSD Photo")) text.label=FX_USB_PHOTO;
+    }
     if(module && opt && opt->label && (!strcmp(module,"pilot_lcdcal.so") || !strcmp(module,"pilot_canvas.so"))) {
         if(zh && opt->kind==PILOT_UI_OPT_SUBMENU && !strcmp(opt->label,"Reference Chart"))
             text.label="参考色卡";
@@ -307,8 +370,16 @@ static PilotOptionText fx30_option_text(const char *module, const PilotUiOption 
         option_text_matches(opt->label,"Video Mode","视频模式")) {
         static const char *const en[]={"Standard","4K Open Gate","5.7K Open Gate (Test)","HD Oversampling"};
         static const char *const cn[]={"标准","4K OpenGate","5.7K OpenGate","1080P超采"};
-        const char *const *choices=option_localized_choices(opt,en,cn,4,g_menu_lang);
-        if (choices) text.choices=choices;
+        if(opt->choice_count==5 && opt->choices) {
+            static const char *const extra[][2]={{"Apply saved 4K OG","应用上次 4K OG"},
+                {"Apply saved 5.7K OG","应用上次 5.7K OG"},{"Pending: Movie > Standard","待恢复：视频 > 标准"}};
+            static const char *rows[3][2][5];
+            for(size_t j=0;j<4;j++) if(!option_text_matches(opt->choices[j],en[j],cn[j])) return text;
+            for(size_t k=0;k<3;k++) if(option_text_matches(opt->choices[4],extra[k][0],extra[k][1])) {
+                for(size_t j=0;j<4;j++) rows[k][zh][j]=zh?cn[j]:en[j];
+                rows[k][zh][4]=extra[k][zh]; text.choices=rows[k][zh]; break;
+            }
+        } else text.choices=option_localized_choices(opt,en,cn,4,g_menu_lang);
     }
     if (module && !strcmp(module,"pilot_looks.so") && opt && opt->kind==PILOT_UI_OPT_ENUM) {
         static const char *const en[]={"Original","FL2/FL3","Fujifilm","Leica"};

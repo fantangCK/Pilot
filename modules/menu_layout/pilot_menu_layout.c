@@ -2,6 +2,8 @@
 #include "pilot_ui.h"
 #include "fx_layout.h"
 #include <pthread.h>
+#include <dlfcn.h>
+#include <stdlib.h>
 PILOT_DECLARE_MODULE_MODEL();
 
 static const char *const group_names[FX_LAYOUT_GROUPS]={
@@ -16,6 +18,7 @@ static const char *const members[FX_LAYOUT_GROUPS][5]={
 static const PilotFileApi *files;
 static const PilotLogApi *layout_log;
 static FxLayout current;
+static FxNativeEntryPolicy native_current;
 static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
 
 /* Restricted JSON: only known ASCII identifiers, arrays, version and compact.
@@ -69,7 +72,7 @@ static const struct { const char *key,*ids[FX_LAYOUT_ITEMS]; } pages[FX_LAYOUT_P
 };
 enum { VERSION=FX_LAYOUT_GROUPS, COMPACT, GROUPS, MODULES, ITEMS };
 enum { LCD_VISIBLE=ITEMS+FX_LAYOUT_PAGES };
-_Static_assert(LCD_VISIBLE<32,"layout field mask");
+_Static_assert(LCD_VISIBLE<31,"layout field mask");
 static int field_id(const char *s) {
     if(!strcmp(s,"version")) return VERSION;
     if(!strcmp(s,"compact")) return COMPACT;
@@ -100,13 +103,53 @@ static int priorities(const char **p,int field,FxLayout *out) {
     } while(take(p,','));
     return take(p,']');
 }
-static int parse_layout(const char *p,FxLayout *out) {
+static int json_bool(const char **p,uint8_t *out) {
+    *p += strspn(*p," \t\r\n");
+    if(!strncmp(*p,"true",4)) { *out=1; *p+=4; return 1; }
+    if(!strncmp(*p,"false",5)) { *out=0; *p+=5; return 1; }
+    return 0;
+}
+static int parse_native_entry(const char **pp,FxNativeEntryPolicy *out) {
+    const char *p=*pp;
+    char id[32];
+    unsigned seen=0;
+    uint8_t enabled=0;
+    if(!take(&p,'{')) return 0;
+    if(take(&p,'}')) { *pp=p; return 1; }
+    do {
+        if(!identifier(&p,id) || !take(&p,':')) return 0;
+        if(!strcmp(id,"enabled")) {
+            if(seen&1u || !json_bool(&p,&enabled)) return 0;
+            seen|=1u;
+        } else if(!strcmp(id,"menu")) {
+            char menu[32];
+            if(seen&2u || !identifier(&p,menu) || strcmp(menu,"settings")) return 0;
+            seen|=2u;
+        } else if(!strcmp(id,"after")) {
+            char anchor[32];
+            if(seen&4u || !identifier(&p,anchor) || strcmp(anchor,"setup_options")) return 0;
+            seen|=4u;
+        } else return 0;
+    } while(take(&p,','));
+    if(!take(&p,'}') || (seen&2u)==0 || (enabled && (seen&4u)==0)) return 0;
+    out->version=1u; out->enabled=enabled; out->menu_kind=1u;
+    out->after_setup_options=enabled;
+    *pp=p; return 1;
+}
+static int parse_layout(const char *p,FxLayout *out,FxNativeEntryPolicy *native) {
     unsigned seen=0,version=0;
     uint8_t lcd_visible=1;
+    *native=(FxNativeEntryPolicy){.version=1u,.enabled=0,.menu_kind=1u};
     if(!take(&p,'{')) return 0;
     do {
         char id[32];
         if(!identifier(&p,id) || !take(&p,':')) return 0;
+        if(!strcmp(id,"native_entry")) {
+            if(seen & (1u<<31)) return 0;
+            seen |= (1u<<31);
+            if(!parse_native_entry(&p,native)) return 0;
+            goto next_field;
+        }
         int field=field_id(id);
         if(field<0 || field==FX_LAYOUT_GROUPS-1 || (seen & (1u<<field))) return 0;
         seen|=1u<<field;
@@ -121,6 +164,8 @@ static int parse_layout(const char *p,FxLayout *out) {
             else if(!strncmp(p,"false",5)) { *value=0; p+=5; }
             else return 0;
         } else if(!priorities(&p,field,out)) return 0;
+next_field:
+        ;
     } while(take(&p,','));
     if(!version || (version==1 && (seen>>ITEMS)) || !take(&p,'}') || p[strspn(p," \t\r\n")]) return 0;
     if(!lcd_visible) out->items[4][3]=FX_LAYOUT_HIDDEN; /* playback_items.lcdcal */
@@ -141,6 +186,14 @@ int pilot_fx30_menu_layout_v1(FxLayout *out,size_t bytes) {
     return pilot_menu_layout_v1(out,bytes);
 }
 #endif
+__attribute__((visibility("default")))
+int pilot_fx30_native_entry_v1(FxNativeEntryPolicy *out,size_t bytes) {
+    if(!out || bytes!=sizeof native_current) return 0;
+    pthread_mutex_lock(&lock);
+    *out=native_current;
+    pthread_mutex_unlock(&lock);
+    return 1;
+}
 static void change(PilotUiOption *,void *);
 static PilotUiOption actions_layout[]={
     {.label="Reload Layout",.kind=PILOT_UI_OPT_ACTION,.on_change=change},
@@ -150,6 +203,7 @@ static void change(PilotUiOption *o,void *user) {
     (void)user;
     o->value=0;
     FxLayout next={0};
+    FxNativeEntryPolicy native_next={0};
     int version=0;
     if(o==actions_layout) {
         char buf[2049];
@@ -160,11 +214,12 @@ static void change(PilotUiOption *o,void *user) {
         }
         if(!n || n>=sizeof buf || memchr(buf,0,n)) { o->action_text="Invalid layout"; return; }
         buf[n]=0;
-        version=parse_layout(buf,&next);
+        version=parse_layout(buf,&next,&native_next);
         if(!version) { o->action_text="Invalid layout"; return; }
     }
     pthread_mutex_lock(&lock);
     current=next;
+    native_current=native_next;
     pthread_mutex_unlock(&lock);
     actions_layout[0].action_text=o==actions_layout?"JSON loaded":"Default";
     if(layout_log && layout_log->print) layout_log->print(version==2 ? "PILOT_LAYOUT loaded v2" :
@@ -175,5 +230,14 @@ PilotStatus pilot_module_init(const PilotApi *api) {
     if(!api || api->abi_version<PILOT_ABI_VERSION || api->struct_size<sizeof *api) return PILOT_STATUS_INVALID_ARGUMENT;
     files=api->file; layout_log=api->log;
     change(actions_layout,NULL);
-    return pilot_ui_register_options("pilot_menu_layout.so",actions_layout,2);
+    PilotStatus st=pilot_ui_register_options("pilot_menu_layout.so",actions_layout,2);
+    /* Publish only at startup: never mutate the native list under an open menu. */
+    FxNativeEntryPolicy policy;
+    if(st==PILOT_STATUS_OK && pilot_fx30_native_entry_v1(&policy,sizeof policy) && policy.enabled) {
+        typedef int (*Bind)(const FxNativeEntryPolicy *,size_t);
+        Bind bind=(Bind)dlsym(RTLD_DEFAULT,"pilot_fx30_bind_entry_v1");
+        if((!bind || !bind(&policy,sizeof policy)) && layout_log && layout_log->print)
+            layout_log->print("PILOT_LAYOUT native entry unavailable");
+    }
+    return st;
 }

@@ -43,6 +43,13 @@ int main(void) {
     json="{\"version\":2,\"playback_items\":[\"status\",\"lcdcal\"],\"lcdcal_visible\":true}";
     actions[0].on_change(actions,NULL);
     assert(pilot_menu_layout_v1(&out,sizeof out) && out.items[4][3]==2);
+    FxNativeEntryPolicy policy;
+    FxLayout parsed={0};
+    assert(parse_layout("{\"version\":2,\"native_entry\":{\"enabled\":true,\"menu\":\"settings\",\"after\":\"setup_options\"}}",&parsed,&policy)==2);
+    assert(policy.enabled && policy.menu_kind==1 && policy.after_setup_options);
+    assert(!parse_layout("{\"version\":2,\"native_entry\":{\"enabled\":true,\"menu\":\"settings\",\"slot\":13}}",&parsed,&policy));
+    assert(!parse_layout("{\"version\":2,\"native_entry\":{\"enabled\":true,\"menu\":\"settings\"}}",&parsed,&policy));
+    assert(parse_layout("{\"version\":2}",&parsed,&policy)==2 && !policy.enabled);
     FxLayout saved=out;
     assert(fx_module_id("pilot_grid.so")==11 && fx_module_id("")==FX_LAYOUT_MODULES);
     const char *bad[]={"{\"version\":2,\"modules\":[\"monitor\"]}","{\"version\":1,\"lcdcal_visible\":false}","{\"version\":2,\"lcdcal_visible\":1}",

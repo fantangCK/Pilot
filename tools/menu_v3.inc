@@ -4,74 +4,7 @@ enum { FX_SETTINGS=8, FX_MANAGE=9, FX_GROUPS=9, FX_ROWS=FX_LAYOUT_ITEMS };
 _Static_assert(PILOT_LIST_ITEMS_MAX >= FX_GROUPS,"Pilot list too small");
 typedef struct { const char *en,*zh,*module,*key; } FxRow;
 typedef struct { const char *en,*zh; FxRow rows[FX_ROWS]; } FxGroup;
-#define FX_OPT(en,zh,m,k) {en,zh,"pilot_" #m ".so",k}
-#define FX_WAIT(en,zh) {en,zh,NULL,NULL}
-static const FxGroup fx_groups[FX_GROUPS]={
-    {"Video Settings","视频设置",{
-        FX_OPT("Video Mode","视频模式",videomodel,"Video Mode"),
-        FX_OPT("Remember Video Mode","记住视频模式",videomodel,"Remember Video Mode"),
-        FX_OPT("Auto Restore","自动恢复",videomodel,"Auto Restore"),
-        FX_OPT("Reset Video Mode","重置视频模式",videomodel,"Video Mode"),
-        FX_OPT("USB SSD Record","SSD 外录开关",usbssd,"USB SSD Record"),
-        FX_OPT("USB SSD Slot","SSD 槽位",usbssd,"USB SSD Slot"),
-        FX_OPT("USB SSD Eject","弹出 SSD",usbssd,"USB SSD Eject")}},
-    {"Creative Looks","创意外观",{
-        FX_OPT("Creative Look","创意外观",looks,"Creative Look"),
-        FX_OPT("Check Look State","检查外观状态",looks,"Check Look State"),
-        FX_OPT("Restore Original","恢复原厂",looks,"Restore Original Look")}},
-    {"Monitoring","监看工具",{
-        FX_OPT("OPD Scope","测光示波器",canvas,"OPD Scope"),
-        FX_OPT("OPD Curve","测光曲线",canvas,"OPD Curve"),
-        FX_OPT("OPD Source","OPD 数据源",canvas,"OPD Source"),
-        FX_OPT("Temperature Display","温度显示",checks,"Temperature Display"),
-        FX_OPT("Composition","构图辅助",grid,NULL),
-        FX_OPT("Scope Anti-Aliasing","示波抗锯齿",canvas,"OPD Anti-Aliasing")}},
-    {"Photography","照片功能",{
-        FX_OPT("Pre-Capture","预拍摄",precapture,"Pre-Capture"), FX_OPT("Pre-Capture Duration","预拍摄时长",precapture,"Pre-Capture Duration"),
-        FX_OPT("Pre-Capture Status","预拍摄状态",precapture,"Pre-Capture Status"),
-        FX_OPT("Save Photos to SSD","照片外存",usbssd,"USB SSD Photo")}},
-    {"Playback and Display","回放与显示",{
-        FX_OPT("3:2 Playback","3:2 回放",playback,"3:2 Playback"),
-        FX_OPT("Playback Status","回放状态",playback,"Playback Status"),
-        FX_WAIT("Display Recovery","显示恢复"),
-        FX_OPT("LCD Calibration","LCD 校色",lcdcal,NULL)}},
-    {"Cooling","散热管理",{
-        FX_OPT("Fan Policy","风扇策略",fan,"Still Fan"),
-        FX_OPT("Sensor Temperature","传感器温度",checks,"Sensor Temperature"), FX_OPT("Body Temperature","机身温度",checks,"UPM Box Temperature"),
-        FX_OPT("Battery Temperature","电池温度",checks,"Battery Temperature"), FX_OPT("Peak Temperature","峰值温度",checks,"Sampled Peak")}},
-    {"Wireless Debug","无线调试",{
-        FX_OPT("Remote Shell","远程 Shell",sdb,"Remote Shell"),
-        FX_OPT("Debug Exec","调试执行",sdb,"Debug Exec"),
-        FX_OPT("Remote Reboot","远程重启",sdb,"Remote Reboot"),
-        FX_OPT("Wi-Fi Configuration","Wi-Fi 配置",sdb,"WiFi Configuration"),
-        FX_OPT("Restart Camera","重启相机",sdb,"Restart Camera")}},
-    {"System Diagnostics","系统诊断",{
-        FX_OPT("Video Pipeline","视频管线",videomodel,"Video Pipeline"),
-        FX_OPT("Encoder Status","编码器状态",videomodel,"Encoder Status"),
-        FX_OPT("Sensor Status","传感器状态",checks,"Sensor Status"),
-        FX_OPT("ADC14 Status","ADC14 状态",checks,"ADC14 Selector Status"),
-        FX_OPT("RAW Menu Slot","RAW 菜单槽位",checks,"RAW Menu Slot"),
-        FX_OPT("CP Communication","CP 通信",checks,"CP UIPC Bridge"),
-        FX_OPT("CP Probe","CP 探测",checks,"CP UIPC Probe"),
-        FX_OPT("ADC14 Echo Test","ADC14 回写测试",checks,"ADC14 Echo Write Test"),
-        FX_OPT("LCD Calibration Table","液晶屏校色表",checks,"LCD Calibration Table"),
-        FX_OPT("SDB Diagnostics","SDB 诊断",checks,"SDB Diagnostics"),
-        FX_OPT("Highest Thermal Zone","最高温区",checks,"Temperature (Highest Zone)"),
-        FX_OPT("Next Thermal Zone","下一温区",checks,"Next Thermal Zone"),
-        FX_OPT("Sampled Peak","采样峰值",checks,"Sampled Peak"),
-        FX_OPT("Export Logs","导出日志",menu_ui,"Export Logs"),
-        FX_OPT("USB Host Status","USB 主机状态",usbssd,"USB Host Status"),
-        FX_OPT("USB Disk Status","USB 硬盘状态",usbssd,"USB Disk Status")}},
-    {"Pilot Settings","Pilot 设置",{
-        FX_OPT("Language","语言",menu_ui,"Language"), FX_OPT("Startup Notification","启动通知",menu_ui,"Startup Notification"),
-        FX_OPT("OSD Notification","屏幕通知",menu_ui,"OSD Notification"), FX_WAIT("Module Management","模块管理"),
-        FX_OPT("Reset Settings","重置设置",menu_ui,"Reset Settings"),
-        FX_WAIT("About Pilot","关于 Pilot"),
-        FX_OPT("Reload Layout","重载菜单布局",menu_layout,"Reload Layout"),
-        FX_OPT("Default Layout","临时恢复默认布局",menu_layout,"Default Layout")}},
-};
-#undef FX_OPT
-#undef FX_WAIT
+#include "i18n/pages.inc"
 static PilotUiPage fx_pages[FX_GROUPS+1];
 static PilotUiComponent fx_rows[FX_GROUPS+1][PILOT_LIST_ITEMS_MAX];
 static void format_option_list_value(char *,size_t,const char *,const PilotUiOption *);
@@ -165,6 +98,15 @@ static void fx_insert(size_t *indices,size_t *ranks,size_t n,size_t index,size_t
  * a display permutation. Never apply one to a legacy or unknown page. */
 static size_t fx_option_source(size_t owner,const PilotUiOption *opts,size_t count,size_t row)
 {
+    /* Older USB SSD modules still register the photo action. Keep their option indices intact. */
+    if(owner<g_mod_count && opts && !strcmp(g_mod_names[owner],"pilot_usbssd.so")) {
+        for(size_t k=0;k<count;k++) {
+            if(opts[k].label && !strcmp(opts[k].label,"USB SSD Photo")) continue;
+            if(!row) return k;
+            --row;
+        }
+        return count;
+    }
     if(owner>=g_mod_count || strcmp(g_mod_names[owner],"pilot_grid.so") || !opts || !count ||
        row>=count || count>FX_LAYOUT_ITEMS || !opts[0].label) return row;
     static const struct { const char *first; size_t count,page; } pages[]={
@@ -192,7 +134,8 @@ static size_t fx_prepare_rows(size_t group)
 {
     size_t n=0,ranks[FX_ROWS];
     const FxRow *rows=fx_groups[group].rows;
-    for(size_t i=0;i<FX_ROWS && rows[i].en;i++) {
+    for(size_t i=0;i<FX_ROWS;i++) {
+        if(!rows[i].en) continue;
         const FxRow *r=rows+i;
         if(fx_layout.items[group][i]==FX_LAYOUT_HIDDEN) continue;
         const char *module=fx_row_module(r);
@@ -222,9 +165,9 @@ static void fx_refresh_titles(void)
 {
     if(!fx_root_count) {
         int zh=g_menu_lang==PILOT_LANG_ZH;
-        g_root_components[0].label=fx_page_index?(zh?"上一页":"Previous Page"):ui_str()->version_title;
+        g_root_components[0].label=fx_page_index?(FX_PREV(zh)):ui_str()->version_title;
         if(fx_page_index+1<fx_page_count)
-            g_root_components[FX_PER_PAGE+1].label=zh?"下一页":"Next Page";
+            g_root_components[FX_PER_PAGE+1].label=FX_NEXT(zh);
         return;
     }
     for(size_t i=0;i<fx_root_count;i++) {
@@ -290,9 +233,9 @@ static PilotUiComponent fx_module_row(size_t owner)
     PilotModOptReg *reg=find_module_opt_reg(g_mod_names[owner]);
     const char *label=g_mod_list_labels[owner];
     if(!strcmp(g_mod_names[owner],"pilot_canvas.so") && fx_canvas_has_lcdcal(reg))
-        label=g_menu_lang==PILOT_LANG_ZH?"取景画布 / LCD 校色":"Canvas / LCD Calibration";
+        label=FX_EMBEDDED(g_menu_lang==PILOT_LANG_ZH);
     else if(!strcmp(g_mod_names[owner],"pilot_lcdcal.so") && fx_canvas_has_lcdcal(reg))
-        label=g_menu_lang==PILOT_LANG_ZH?"LCD 校色":"LCD Calibration";
+        label=FX_LCD(g_menu_lang==PILOT_LANG_ZH);
     return (PilotUiComponent){.kind=PILOT_UI_COMP_SUBMENU,.label=label,
         .value=g_mod_enabled[owner]?ui_str()->toggle_on:ui_str()->toggle_off,
         .target_page=(reg && reg->options && reg->count)?&g_mod_opt_pages[owner]:&g_modules_detail_pages[owner]};
@@ -335,7 +278,7 @@ static const PilotUiPage *fx_build(void *user)
         FILE *boot_file=fopen("/tmp_wbshd/pilot/boot-modules.tsv","r");
         fx_read_boot(boot_file);
         if(boot_file) fclose(boot_file);
-        page->title=zh?"模块管理":"Module Management";
+        page->title=FX_MANAGE(zh);
         size_t owners[PILOT_LIST_ITEMS_MAX],ranks[PILOT_LIST_ITEMS_MAX];
         for(;n<g_mod_count && n<PILOT_LIST_ITEMS_MAX;n++) {
             unsigned m=fx_module_id(g_mod_names[n]);
@@ -356,7 +299,7 @@ static const PilotUiPage *fx_build(void *user)
             const char *module=fx_row_module(r);
             size_t owner=fx_owner(module);
             PilotUiComponent *c=&fx_rows[id][n];
-            *c=(PilotUiComponent){.kind=PILOT_UI_COMP_TEXT,.label=zh?r->zh:r->en,.value=zh?"不可用":"N/A"};
+            *c=(PilotUiComponent){.kind=PILOT_UI_COMP_TEXT,.label=zh?r->zh:r->en,.value=FX_NA(zh)};
             if(r->module && !r->key) {
                 c->target_page=&g_mod_opt_pages[owner];
             } else if(id==FX_SETTINGS && r==&fx_groups[FX_SETTINGS].rows[3]) c->target_page=&fx_pages[FX_MANAGE];
@@ -377,7 +320,7 @@ static const PilotUiPage *fx_build(void *user)
             PilotUiOption *opt=fx_find(r,owner);
             if(!opt) continue;
             c->kind=PILOT_UI_COMP_TOGGLE;
-            if(r==&fx_groups[0].rows[3]) { c->value=zh?"标准模式":"Standard"; continue; }
+            if(r==&fx_groups[0].rows[3]) { c->value=FX_STANDARD(zh); continue; }
             format_option_list_value(g_mod_opt_values[owner][n],sizeof g_mod_opt_values[owner][n],r->module,opt);
             c->value=g_mod_opt_values[owner][n];
         }

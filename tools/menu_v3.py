@@ -10,6 +10,18 @@ def edit(old, new):
         raise SystemExit('unexpected frozen SDK menu: ' + old)
     s = s.replace(old, new)
 
+native_mode=os.environ.get('FX30_QEMU_SETTINGS_13')
+if native_mode in ('1','direct'):
+    # Keep the pinned upstream source unchanged. Publish only when Layout registers.
+    def replace_block(start, end, replacement):
+        if s.count(start)!=1 or s.count(end)!=1:
+            raise SystemExit('unexpected native entry anchors')
+        edit(s[s.index(start):s.index(end,s.index(start))],replacement)
+    replace_block('    uint32_t *row_count = (uint32_t *)(g_menu_table', '    /* 3. Read stock', '')
+    replace_block('#ifdef PILOT_MODEL_FX30\n    {\n        struct menu_row_entry exp_slot',
+                  '    st = patch_got_ptr(g_appfw_base + APPFW_GOT_MENU_TABLE', '')
+    s += '\n#include "native_entry.inc"\n'
+
 anchor = 'static void refresh_all_ui_language(void)\n{'
 edit(anchor, '#include "menu_v3.inc"\n\n' + anchor)
 edit('g_root_components[i + 1u].value =\n            g_mod_enabled[i] ? s->toggle_on : s->toggle_off;',
@@ -80,7 +92,7 @@ edit(s[start:end], """    size_t mod_idx = (size_t)(uintptr_t)g_active_page->use
 
 """)
 edit('        for (size_t k = 0; k < opt_cnt && count < lim; ++k) {',
-     '        while (count < opt_cnt && count < lim) {\n            size_t k=fx_option_source(mod_idx,opts,opt_cnt,count);')
+     '        while (count < opt_cnt && count < lim) {\n            size_t k=fx_option_source(mod_idx,opts,opt_cnt,count);\n            if(k>=opt_cnt) break;')
 for ret in ('return;', 'return 1;'):
     old='    if (!active_opt_array(mod_idx, &opts, &opt_cnt) || row_idx >= opt_cnt)\n        '+ret+'\n    PilotUiOption *opt = &opts[row_idx];'
     edit(old, """    PilotUiOption *opt=NULL;
@@ -90,7 +102,10 @@ for ret in ('return;', 'return 1;'):
             const FxRow *r=fx_visible_row(group,row_idx);
             if(fx_owner(fx_row_module(r))==mod_idx) opt=fx_find(r,mod_idx);
         }
-    } else if(active_opt_array(mod_idx,&opts,&opt_cnt) && row_idx<opt_cnt) opt=&opts[fx_option_source(mod_idx,opts,opt_cnt,row_idx)];
+    } else if(active_opt_array(mod_idx,&opts,&opt_cnt) && row_idx<opt_cnt) {
+        size_t k=fx_option_source(mod_idx,opts,opt_cnt,row_idx);
+        if(k<opt_cnt) opt=&opts[k];
+    }
     if(!opt) """+ret)
 edit('        g_saved_root_item = item_id;', '        if(g_active_page==&g_pilot_root_page) g_saved_root_item = item_id;')
 a='    g_pending_list_page = &g_pilot_root_page;\n    g_page_stack_depth = 0;\n    g_return_list_page = &g_pilot_root_page;\n    g_return_list_item = g_saved_root_item;'
@@ -128,9 +143,9 @@ edit(anchor,'        if (fx_lcd_page(mod_idx)) return 1;\n'+anchor)
 # One-shot commands open at Cancel, but the idle row should describe the action.
 anchor='        format_list_label_truncated(val_out, val_cap, NULL, val, 47u);'
 edit(anchor,"""        if (module && opt->label && (!strcmp(module,"pilot_canvas.so") || !strcmp(module,"pilot_lcdcal.so"))) {
-            if (!strcmp(opt->label,"Copy Profile")) val=g_menu_lang==PILOT_LANG_ZH?"选择目标":"Choose...";
+            if (!strcmp(opt->label,"Copy Profile")) val=FX_CHOOSE(g_menu_lang==PILOT_LANG_ZH);
             if (!strcmp(opt->label,"Restore Defaults") || !strcmp(opt->label,"Reload Profile") || !strcmp(opt->label,"Full LCD Red"))
-                val=g_menu_lang==PILOT_LANG_ZH?"确认…":"Confirm...";
+                val=FX_CONFIRM(g_menu_lang==PILOT_LANG_ZH);
         }
 """+anchor)
 # Never commandeer Sony cursor keys. Only a confirmed picker changes a value.
@@ -142,7 +157,7 @@ edit(anchor+'    format_option_list_value(g_mod_opt_values[mod_idx][row_idx],',
 edit(anchor+'    if (g_lang_list_dirty) {',
      anchor+'    if (fx_lcd_page(mod_idx)) g_lang_list_dirty=1;\n    if (g_lang_list_dirty) {')
 edit('            : g_mod_titles[mod_idx];',
-     '            : fx_lcd_page(mod_idx) ? (g_menu_lang==PILOT_LANG_ZH ? "LCD 校色" : "LCD Calibration") : g_mod_titles[mod_idx];')
+     '            : fx_lcd_page(mod_idx) ? (FX_LCD(g_menu_lang==PILOT_LANG_ZH)) : g_mod_titles[mod_idx];')
 # Import local CL handlers into the disposable FX30 SDK copy. Live view
 # already owns setString(char const*); chain it rather than patching twice.
 local = Path(__file__).resolve().parents[1] / 'modules/menu_ui'
@@ -225,4 +240,49 @@ for a,b in [('    lv_load_config();','''    lv_load_config();
     if v.count(a)!=1: raise SystemExit('unexpected SDK toast: '+a)
     v=v.replace(a,b)
 lv.write_text(v+'''\nstatic void fx_clear_notification(void) { lv_set_banner_internal(NULL,0u); }\n''')
+if native_mode=='direct':
+    anchor='#include "pilot_ui_navigation.inc"'
+    edit(anchor,'#define FX_DIRECT_GROUPS 1\n#include "native_groups.inc"\n'+anchor)
+    # Keep every published category reachable even if the SD card lacks a module.
+    v3=p.parent/'menu_v3.inc'
+    body=v3.read_text()
+    anchor='    fx_page_index=fx_page_count=0;'
+    assert body.count(anchor)==1
+    v3.write_text(body.replace(anchor,anchor+'\n    if(fx_direct_ready) fx_layout.compact=0;'))
+    nav=p.parent/'pilot_ui_navigation.inc'
+    text=nav.read_text()
+    assert text.count('*group == PILOT_GROUP_ID')==1
+    # The original on_enter undoes direct routing on every fresh native entry.
+    reset='g_active_page != &g_pilot_root_page) {'
+    assert text.count(reset)==1
+    text=text.replace(reset,'fx_direct_id==SIZE_MAX && '+reset)
+    nav.write_text(text.replace('*group == PILOT_GROUP_ID','fx_is_group(*group)'))
+    edit('cur_grp == PILOT_GROUP_ID','fx_is_group(cur_grp)')
+    edit('*grp_p == PILOT_GROUP_ID','fx_is_group(*grp_p)')
+    assert s.count('*grp_p != PILOT_GROUP_ID')==2
+    s=s.replace('*grp_p != PILOT_GROUP_ID','!fx_is_group(*grp_p)')
+    edit('if (grp != PILOT_GROUP_ID)', 'if (!fx_is_group(grp))')
+    edit('*grp_p = PILOT_GROUP_ID;', '*grp_p = fx_direct_id<FX_GROUPS ? fx_ids[fx_direct_id] : PILOT_GROUP_ID;')
+    anchor='        if (rid == PILOT_RID_MENU_LABEL) {'
+    edit(anchor,"""        if (fx_direct_ready && rid>=FX_NATIVE_RID && rid<FX_NATIVE_RID+FX_GROUPS) {
+            size_t id=rid-FX_NATIVE_RID;
+            g_orig_set_string_cstr(sprite,g_menu_lang==PILOT_LANG_ZH ? fx_groups[id].zh : fx_groups[id].en);
+            return;
+        }
+"""+anchor)
+    anchor='                g_active_page = resolve_page(&g_pilot_root_page);'
+    edit(anchor,anchor+"""
+                fx_direct_id=fx_direct_index(*grp_p);
+                for(size_t i=0;i<fx_root_count;i++) if(fx_root_order[i]==fx_direct_id) {
+                    g_saved_root_item=PILOT_ITEM_ID_BASE+(uint32_t)i;
+                    g_active_page=resolve_page(&fx_pages[fx_direct_id]);
+                    break;
+                }""")
+    anchor='        *(uintptr_t *)(slot + 0x08ull) = (uintptr_t)g_item_descs[i];\n    }'
+    edit(anchor,anchor+"""
+    if(fx_direct_id<FX_GROUPS)
+        memcpy(fx_desc[fx_direct_id]+APPFW_DESC_COUNT_OFF,g_desc+APPFW_DESC_COUNT_OFF,
+               sizeof g_desc-APPFW_DESC_COUNT_OFF);""")
+    edit('g_page_stack_depth > 0 &&', 'g_page_stack_depth > 0 &&\n        !(fx_direct_id<FX_GROUPS && g_active_page==&fx_pages[fx_direct_id]) &&')
+    edit('static void reset_pilot_293_state(void)\n{','static void reset_pilot_293_state(void)\n{\n    fx_direct_id=SIZE_MAX;')
 p.write_text(s)

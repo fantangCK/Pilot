@@ -7,11 +7,9 @@ export PILOT_MODEL=fx30 AARCH64_CC=aarch64-linux-gnu-gcc
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
 mkdir "$t/modules"; cp -r "$src/modules/menu_ui" "$t/modules/"; ln -s "$src/patch" "$t/patch"; ln -s "$src/sdk" "$t/sdk"
 ln -s "$src/modules/pilot_canvas" "$t/modules/pilot_canvas"
-ln -s "$src/modules/usbssd" "$t/modules/usbssd"
 ui=$t/modules/menu_ui
 mv "$ui/fx30/"* "$ui/"
 rmdir "$ui/fx30"
-cp "$(dirname "$0")/menu_i18n.inc" "$ui/"
 cc -std=c11 -Wall -Wextra -Werror -DPILOT_MODEL_FX30 -I"$src/patch" -I"$ui" \
     "$(dirname "$0")/../modules/tests/test_menu_i18n.c" -o "$t/test-i18n"
 "$t/test-i18n"
@@ -26,25 +24,7 @@ assert s.count(decl)==1
 s=s.replace(decl,'static const char *fx30_menu_text(const char *, const char *, int);\n'+decl)
 anchor='    format_list_label_truncated(g_mod_list_labels[i],'
 assert s.count(anchor)==1
-s=s.replace(anchor,'''    static const struct { const char *name, *en, *zh; } labels[]={
-        {"pilot_menu_ui.so","Pilot Settings","Pilot 设置"},
-        {"pilot_checks.so","System Diagnostics","系统诊断"},
-        {"pilot_raw.so","RAW File Type","RAW 文件类型"},
-        {"pilot_fan.so","Fan Control","风扇控制"},
-        {"pilot_videomodel.so","Video Settings","视频设置"},
-        {"pilot_playback.so","Playback and Display","回放与显示"},
-        {"pilot_looks.so","Creative Looks","创意外观"},
-        {"pilot_burst.so","Continuous Shooting","连拍"},
-        {"pilot_cardspeed.so","Media Rate Guard","卡速保护"},
-        {"pilot_fwverify.so","Firmware Verify","固件校验"},
-        {"pilot_usbssd.so","USB SSD","USB SSD"},
-        {"pilot_canvas.so","LCD Canvas","取景画布"},
-        {"pilot_menu_layout.so","Menu Layout","菜单布局"},
-        {"pilot_lcdcal.so","LCDCal Preview","LCD 校色预览"},
-        {"pilot_grid.so","Composition","构图辅助"},
-        {"pilot_sigma_ui.so","SigmaUI","快捷菜单"},
-        {"pilot_precapture.so","Pre-Capture","预拍摄"},
-    };
+s=s.replace(anchor,'''#include "i18n/titles.inc"
     if (!strcmp(g_mod_names[i],"pilot_sdb.so"))
         snprintf(g_mod_titles[i],sizeof g_mod_titles[i],"%s",
                  fx30_menu_text(g_mod_names[i],"Wireless Debug",g_menu_lang==PILOT_LANG_ZH));
@@ -54,7 +34,7 @@ s=s.replace(anchor,'''    static const struct { const char *name, *en, *zh; } la
 '''+anchor)
 anchor='#include "pilot_ui_option_language.inc"'
 assert s.count(anchor)==1 and s.count('PilotOptionText text = pilot_option_text(')==3
-s=s.replace(anchor,anchor+'\n#include "menu_i18n.inc"')
+s=s.replace(anchor,anchor+'\n#include "i18n/options.inc"')
 s=s.replace('PilotOptionText text = pilot_option_text(', 'PilotOptionText text = fx30_option_text(')
 act='        snprintf(val_out, val_cap, "%.24s (%d)", act, opt->value);'
 assert s.count(act)==1

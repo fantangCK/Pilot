@@ -179,14 +179,18 @@ int main(int argc,char **argv) {
     assert(build_root_page(NULL)->components[0].target_page==&g_pilot_version_page);
     g_mod_enabled[5]=1;
     assert(build_root_page(NULL)->component_count==9);
-    size_t counts[]={4,3,5,3,3,5,5,14,8};
+    size_t counts[]={4,3,5,3,3,5,5,6,8};
     for(size_t i=0;i<9;i++) {
         const PilotUiPage *page=resolve_page(root->components[i].target_page);
         assert(page==&fx_pages[i] && page->component_count==counts[i]);
         assert(!strcmp(page->title,root->components[i].label));
     }
     const PilotUiPage *diag=resolve_page(&fx_pages[7]);
-    for(size_t i=0;i<14;i++) assert(diag->components[i].kind==PILOT_UI_COMP_TOGGLE);
+    const char *core[]={"Video Pipeline","Encoder Status","Sensor Status","ADC14 Selector Status","CP UIPC Bridge","Export Logs"};
+    for(size_t i=0;i<sizeof core/sizeof *core;i++) {
+        assert(diag->components[i].kind==PILOT_UI_COMP_TOGGLE);
+        assert(!strcmp(fx_visible_row(7,i)->key,core[i]));
+    }
     g_active_page=resolve_page(&fx_pages[2]);
     assert(pilot_handle_opt_list_click(NULL,2) && called==&scopes[2]);
     g_pilot_2a7_mod_idx=12; g_pilot_2a7_row_idx=0; pilot_2a7_apply_selection(3);
@@ -230,7 +234,7 @@ int main(int argc,char **argv) {
     assert(!strchr(fx_rows[5][4].value,'('));
     assert(fx_rows[FX_SETTINGS][5].target_page==&g_pilot_version_page);
     g_active_page=resolve_page(&fx_pages[7]);
-    assert(pilot_handle_opt_list_click(NULL,13) && !strcmp(log_copy,log_source));
+    assert(pilot_handle_opt_list_click(NULL,5) && !strcmp(log_copy,log_source));
     assert(!strcmp(fx_export.action_text,"log-tail.txt"));
     io_fail=2; fx_export_log(&fx_export,NULL); assert(!strcmp(fx_export.action_text,"Export failed")); io_fail=0;
     g_active_page=resolve_page(&fx_pages[FX_SETTINGS]);
@@ -294,7 +298,7 @@ int main(int argc,char **argv) {
     assert(resolve_page(&fx_pages[6])->components[0].kind==PILOT_UI_COMP_TEXT);
     assert(resolve_page(&fx_pages[0])->component_count==4);
     assert(resolve_page(&fx_pages[3])->component_count==3);
-    assert(resolve_page(&fx_pages[7])->component_count==14);
+    assert(resolve_page(&fx_pages[7])->component_count==6);
     assert(!strcmp(fx30_menu_text("pilot_usbssd.so","Mounted RW",1),"已读写挂载"));
     strcpy(g_mod_names[g_mod_count],"pilot_usbssd.so");
     g_mod_enabled[g_mod_count++]=1;
@@ -328,18 +332,23 @@ int main(int argc,char **argv) {
         assert(pilot_handle_opt_list_click(NULL,5+i) && called==&ssd[10+i]);
     }
     g_active_page=resolve_page(&fx_pages[3]);
-    assert(g_active_page->component_count==4 && !strcmp(fx_rows[3][3].label,"Save Photos to SSD"));
-    assert(pilot_handle_opt_list_click(NULL,3) && called==&ssd[9]);
+    assert(g_active_page->component_count==3 && !strcmp(fx_rows[3][2].label,"Pre-Capture Status"));
     g_active_page=resolve_page(&fx_pages[7]);
-    assert(g_active_page->component_count==16);
-    for(size_t i=0;i<2;i++) assert(pilot_handle_opt_list_click(NULL,14+i) && called==&ssd[7+i]);
+    assert(g_active_page->component_count==7);
+    assert(pilot_handle_opt_list_click(NULL,6) && called==&ssd[8]);
+    /* Old layouts may rank a removed engineering action first. */
+    fx_layout.items[7][7]=1;
+    fx_layout.items[7][15]=2;
+    g_active_page=resolve_page(&fx_pages[7]);
+    assert(g_active_page->component_count==7 && pilot_handle_opt_list_click(NULL,0) && called==&ssd[8]);
+    fx_layout.items[7][7]=fx_layout.items[7][15]=0;
     resolve_page(&fx_pages[FX_MANAGE]);
     const PilotUiPage *details=fx_rows[FX_MANAGE][fx_manage_row[usb]].target_page;
     assert(details==&g_mod_opt_pages[usb]);
     g_active_page=resolve_page(details);
-    assert(g_active_page->component_count==13);
-    assert(g_active_page->components[12].target_page==&g_modules_detail_pages[usb]);
-    for(size_t i=0;i<12;i++) assert(pilot_handle_opt_list_click(NULL,i) && called==&ssd[i]);
+    assert(g_active_page->component_count==12);
+    assert(g_active_page->components[11].target_page==&g_modules_detail_pages[usb]);
+    for(size_t i=0;i<11;i++) assert(pilot_handle_opt_list_click(NULL,i) && called==&ssd[i+(i>=9)]);
     fx_return_from_options(usb);
     assert(g_return_list_page==&fx_pages[FX_MANAGE] && g_return_list_item==PILOT_ITEM_ID_BASE+fx_manage_row[usb]);
     assert(!strcmp(fx30_menu_text("pilot_canvas.so","No OPD source",1),"无 OPD 数据源"));
@@ -418,9 +427,8 @@ int main(int argc,char **argv) {
     video[0].value=1;
     assert(pilot_handle_opt_list_click(NULL,4) && called==video && video[0].value==0);
     g_active_page=resolve_page(&fx_pages[3]);
-    assert(g_active_page->component_count==4 && !strcmp(fx_rows[3][0].label,"照片外存"));
-    assert(pilot_handle_opt_list_click(NULL,0) && !strcmp(called->label,"USB SSD Photo"));
-    assert(pilot_handle_opt_list_click(NULL,1) && called==precapture);
+    assert(g_active_page->component_count==3 && !strcmp(fx_rows[3][0].label,"预拍摄"));
+    assert(pilot_handle_opt_list_click(NULL,0) && called==precapture);
     g_active_page=resolve_page(&fx_pages[FX_SETTINGS]); layout_text="{bad";
     assert(pilot_handle_opt_list_click(NULL,6) && !strcmp(fx_rows[FX_SETTINGS][6].value,"布局无效"));
     assert(build_root_page(NULL)->components[0].target_page==&fx_pages[FX_SETTINGS]);
@@ -598,5 +606,5 @@ int main(int argc,char **argv) {
     puts("OK: 16-module SDB manifest, last detail, snapshot, language and reload");
     puts("OK: layout DSO, compact rows, i18n, reordered picker/reset/back, reload and fallback");
     puts("OK: localized wireless rows and unknown-label refusal");
-    puts("OK: nine groups, full diagnostics, ADC14 diagnostics only, USB SSD controls, photo SSD, picker, reset, language and module management");
+    puts("OK: nine groups, compact diagnostics, ADC14 diagnostics only, USB SSD controls, photo SSD hidden, picker, reset, language and module management");
 }
