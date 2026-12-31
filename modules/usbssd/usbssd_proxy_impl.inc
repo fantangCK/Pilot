@@ -119,53 +119,29 @@ uint32_t usbp_rm_mount_hook(void *rootdevctrl, uint32_t flag)
 
 /* FX30 6.01: generic open installs default_release (197dc); the final
  * close dispatches release(dev) at 1937c. Count block handles, not clips. */
-/* Virtual PG (record-group) control installed at dev+0x770, the
- * driver-private slot mcmn_drv_default_pg_ctl (FX30 0x23dcc) dispatches
- * cmd 0..10 into after its own state/mutex checks. Only fields verified
- * on FX30 are touched: pgMode +0x67c, fd +0x98, root/rm_idx chain.
- * A7M4 reference: media_common_hook.c usb_cmn_pg_ctl_impl.
- *
- * Deliberate v1 gaps (documented in mediaproxy-evidence.md):
- *  - cmd 2 AllocWriteRange returns BUSY: the dev+0x168/+0x1b8 stream
- *    tables are A7M4 offsets, unverified on FX30. Recording stream
- *    allocation will fail cleanly until FX30 forensics lands.
- *  - cmd 6 Resume writes only the fixed 8-byte header; stream entries
- *    are left untouched because the stream count field is unverified.
- *  - suspend (+0x778 vtable) and setpgtype (+0x7e8) stay stock. */
+/* Driver-private pg_ctl impl at dev+0x770. mcmn_drv_default_pg_ctl
+ * (FX30 0x23dcc) translates public cmd 0..10 into private cmds and
+ * blr's this slot. FX30 private cmd space (AIO impl jump table
+ * @0x4d310, targets 0x2582c..0x25c24):
+ *   0 AllocWriteRange (validates power-of-2 size) -> BUSY: no stream
+ *     tables on FX30; fail cleanly rather than fake an LBA range.
+ *   1/2 write-range update/query helpers.
+ *   3/4 PG enter/exit markers (set sub-struct +56 flag).
+ *   5 state query. 6 Resume/stream-table query: stock zeroes ~0x320B
+ *     of arg and fills stream entries; we have none -> zeroed arg is
+ *     the correct "no pending streams" answer.
+ *   7..10 misc queries.
+ * Returning OK everywhere else is safe: the public layer owns the
+ * dev+0x5b8 PG bookkeeping; our fd takes whatever pwrite offset the
+ * async write path supplies. */
 static uint32_t usbp_pg_ctl_inner(void *devctrl, uint32_t cmd, void *arg)
 {
     if (!devctrl || cmd > 10u) return USBP_ERR_INVALID_PARAM;
-    uint8_t *dev = (uint8_t *)devctrl;
-
-    if (cmd == 4u) {                       /* PGEnter: mark recording */
-        *(uint32_t *)(dev + USBP_DEV_PGMODE) = 1u;
-        return USBP_OK;
-    }
-    if (cmd == 5u || cmd == 7u || cmd == 9u) { /* PGExit variants */
-        *(uint32_t *)(dev + USBP_DEV_PGMODE) = 0u;
-        int32_t fd = *(int32_t *)(dev + USBP_DEV_FD);
-        if (fd >= 0 && g_usbp.ssd_writable && !g_usbp.hw_disconnected &&
-            usbp_plat->fsync(fd) < 0)
-            return USBP_ERR_FLUSH;
-        return USBP_OK;
-    }
-    if (cmd == 8u) {                       /* GetPGState */
-        if (!arg) return USBP_ERR_INVALID_PARAM;
-        *(uint32_t *)arg = (*(uint32_t *)(dev + USBP_DEV_PGMODE) != 0u) ? 1u : 0u;
-        return USBP_OK;
-    }
-    if (cmd == 2u) return USBP_ERR_BUSY;    /* AllocWriteRange: gap above */
-    if (cmd == 6u) {                       /* Resume: clean idle header */
-        if (!arg) return USBP_ERR_INVALID_PARAM;
-        *(uint32_t *)((uint8_t *)arg + 0) = 0u;
-        *(uint32_t *)((uint8_t *)arg + 4) = 0u;
-        return USBP_OK;
-    }
-    if (cmd == 10u) return USBP_ERR_UNSUPPORTED; /* GetPGC */
-    return USBP_OK;                        /* 0,1,3: dir-ent/write-range */
+    if (cmd == 0u) return USBP_ERR_BUSY;    /* AllocWriteRange: gap */
+    if (cmd == 6u && arg) { memset(arg, 0, 0x320); return USBP_OK; }
+    return USBP_OK;
 }
 
-/* Diagnostics wrapper: stock threads only bump counters, never log or do I/O. */
 static uint32_t usbp_pg_ctl_impl(void *devctrl, uint32_t cmd, void *arg)
 {
     uint32_t rc = usbp_pg_ctl_inner(devctrl, cmd, arg);
@@ -173,6 +149,9 @@ static uint32_t usbp_pg_ctl_impl(void *devctrl, uint32_t cmd, void *arg)
     if (cmd<=10u) __atomic_or_fetch(&g_usbp.pg_cmd_mask,1u<<cmd,__ATOMIC_RELAXED);
     __atomic_store_n(&g_usbp.pg_last_rc,rc,__ATOMIC_RELAXED);
     if (rc) __atomic_add_fetch(&g_usbp.pg_errs,1u,__ATOMIC_RELAXED);
+    char b[96];
+    snprintf(b,sizeof b,"pgc cmd=%u rc=%u",cmd,rc);
+    ses_log("proxy",b);
     return rc;
 }
 
@@ -235,10 +214,26 @@ static uint32_t fn(void *d, uint64_t a1, uint64_t a2, uint64_t a3,      \
 USBP_VT_WRAP(usbp_vt_areadv,    vt_orig_areadv,    vt_n_areadv,    0)
 USBP_VT_WRAP(usbp_vt_awritev,   vt_orig_awritev,   vt_n_awritev,   0)
 USBP_VT_WRAP(usbp_vt_aflush,    vt_orig_aflush,    vt_n_aflush,    1)
-USBP_VT_WRAP(usbp_vt_setpgtype, vt_orig_setpgtype, vt_n_setpgtype, 1)
 USBP_VT_WRAP(usbp_vt_suspend,   vt_orig_suspend,   vt_n_suspend,   1)
 USBP_VT_WRAP(usbp_vt_pgctl,     vt_orig_pgctl,     vt_n_pgctl,     1)
 USBP_VT_WRAP(usbp_vt_upstatus,  vt_orig_upstatus,  vt_n_upstatus,  0)
+
+/* setpgtype needs a dedicated wrapper: the stock default impl switches
+ * the device into AIO mode by rewriting dev+0x770 to the AIO pg_ctl
+ * impl (0x25804), which unconditionally dereferences dev+0x800 — the
+ * 296-byte driver-private struct only real rm_open installs. Ours is
+ * NULL -> instant SIGSEGV on the next pg_ctl (observed: reboot right
+ * after public cmd6). Re-arm our impl after every setpgtype call so
+ * private cmds keep landing in usbp_pg_ctl_impl. */
+static uint32_t usbp_vt_setpgtype(void *d, uint64_t a1, uint64_t a2,
+                                  uint64_t a3, uint64_t a4, uint64_t a5)
+{
+    uint32_t n = __atomic_add_fetch(&g_usbp.vt_n_setpgtype,1u,__ATOMIC_RELAXED);
+    usbp_vt_note("usbp_vt_setpgtype", n, a1, a2);
+    uint32_t rc = ((usbp_vt6)g_usbp.vt_orig_setpgtype)(d,a1,a2,a3,a4,a5);
+    if (d) *(void **)((uint8_t *)d + USBP_DEV_PGCTL_PRIV) = (void *)usbp_pg_ctl_impl;
+    return rc;
+}
 
 /* Install wrappers once per devctrl; if the slot already holds our
  * wrapper (re-open after release) keep the saved original. */

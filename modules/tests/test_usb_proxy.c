@@ -411,46 +411,31 @@ static void test_installer(void)
     CHECK(!memcmp(original,image,sizeof image),"full uninstall");
 }
 
-/* ---- pg_ctl impl (dev+0x770 driver-private slot) ---- */
+/* ---- pg_ctl impl (dev+0x770 driver-private slot, FX30 private cmds) ---- */
 static void test_pg_ctl(void)
 {
     tree_reset();
-    uint32_t pg=0xdeadbeef;
-    /* invalid: null dev / cmd>10 / cmd8+6 without arg */
+    /* invalid: null dev / cmd>10 */
     CHECK(usbp_pg_ctl_impl(NULL,4,NULL)==USBP_ERR_INVALID_PARAM,"null dev");
     CHECK(usbp_pg_ctl_impl(dev,11,NULL)==USBP_ERR_INVALID_PARAM,"cmd>10");
-    CHECK(usbp_pg_ctl_impl(dev,8,NULL)==USBP_ERR_INVALID_PARAM,"getstate no arg");
-    CHECK(usbp_pg_ctl_impl(dev,6,NULL)==USBP_ERR_INVALID_PARAM,"resume no arg");
-    /* enter/exit state machine on verified pgMode field */
-    CHECK(usbp_pg_ctl_impl(dev,4,NULL)==USBP_OK,"pgenter ok");
-    CHECK(*(uint32_t *)(dev+USBP_DEV_PGMODE)==1u,"pgmode set");
-    CHECK(usbp_pg_ctl_impl(dev,8,&pg)==USBP_OK && pg==1u,"getstate=1");
-    CHECK(usbp_pg_ctl_impl(dev,5,NULL)==USBP_OK,"pgexit ok");
-    CHECK(*(uint32_t *)(dev+USBP_DEV_PGMODE)==0u,"pgmode cleared");
-    CHECK(usbp_pg_ctl_impl(dev,8,&pg)==USBP_OK && pg==0u,"getstate=0");
-    /* fsync only when writable fd present and flag set */
-    *(int32_t *)(dev+USBP_DEV_FD)=42;
-    g_usbp.ssd_writable=1;
-    CHECK(usbp_pg_ctl_impl(dev,7,NULL)==USBP_OK && fx_fsync_calls==1,"pgexit7 fsyncs");
-    fx_fsync_fail=1;
-    CHECK(usbp_pg_ctl_impl(dev,9,NULL)==USBP_ERR_FLUSH,"fsync fail -> FLUSH");
-    fx_fsync_fail=0; fx_fsync_calls=0;
-    g_usbp.ssd_writable=0; /* EVENT_RO style: never fsync */
-    CHECK(usbp_pg_ctl_impl(dev,5,NULL)==USBP_OK && fx_fsync_calls==0,"ro skips fsync");
-    g_usbp.hw_disconnected=1;
-    g_usbp.ssd_writable=1;
-    CHECK(usbp_pg_ctl_impl(dev,5,NULL)==USBP_OK && fx_fsync_calls==0,"yank skips fsync");
-    g_usbp.hw_disconnected=0; g_usbp.ssd_writable=0;
-    *(int32_t *)(dev+USBP_DEV_FD)=-1;
-    /* documented gaps */
-    CHECK(usbp_pg_ctl_impl(dev,2,NULL)==USBP_ERR_BUSY,"allocwrite BUSY (gap)");
-    CHECK(usbp_pg_ctl_impl(dev,10,NULL)==USBP_ERR_UNSUPPORTED,"getpgc unsupported");
-    uint32_t rbuf[8]; memset(rbuf,0xAA,sizeof rbuf);
-    CHECK(usbp_pg_ctl_impl(dev,6,rbuf)==USBP_OK,"resume ok");
-    CHECK(rbuf[0]==0u && rbuf[1]==0u,"resume header zeroed");
-    CHECK(usbp_pg_ctl_impl(dev,0,NULL)==USBP_OK &&
-          usbp_pg_ctl_impl(dev,1,NULL)==USBP_OK &&
-          usbp_pg_ctl_impl(dev,3,NULL)==USBP_OK,"cmd 0/1/3 ok");
+    /* private cmd0 = AllocWriteRange: documented gap -> BUSY */
+    CHECK(usbp_pg_ctl_impl(dev,0,NULL)==USBP_ERR_BUSY,"pvt0 alloc BUSY");
+    /* private cmd6 = Resume/stream query: arg zeroed ~0x320, NULL tolerated */
+    static uint8_t rbuf[0x400];
+    memset(rbuf,0xAA,sizeof rbuf);
+    CHECK(usbp_pg_ctl_impl(dev,6,rbuf)==USBP_OK,"pvt6 resume ok");
+    CHECK(rbuf[0]==0 && rbuf[0x31f]==0 && rbuf[0x320]==0xAA,"pvt6 zeroes 0x320 only");
+    CHECK(usbp_pg_ctl_impl(dev,6,NULL)==USBP_OK,"pvt6 null arg tolerated");
+    /* all other private cmds pass through OK */
+    CHECK(usbp_pg_ctl_impl(dev,1,NULL)==USBP_OK &&
+          usbp_pg_ctl_impl(dev,2,NULL)==USBP_OK &&
+          usbp_pg_ctl_impl(dev,3,NULL)==USBP_OK &&
+          usbp_pg_ctl_impl(dev,4,NULL)==USBP_OK &&
+          usbp_pg_ctl_impl(dev,5,NULL)==USBP_OK &&
+          usbp_pg_ctl_impl(dev,7,NULL)==USBP_OK &&
+          usbp_pg_ctl_impl(dev,8,NULL)==USBP_OK &&
+          usbp_pg_ctl_impl(dev,9,NULL)==USBP_OK &&
+          usbp_pg_ctl_impl(dev,10,NULL)==USBP_OK,"pvt1-10 ok");
 }
 
 int main(void)
