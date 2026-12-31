@@ -91,10 +91,13 @@ static void ses_proxy_log(void)
     uintptr_t um=atomic_load(&g_usbp.um_caller),rl=atomic_load(&g_usbp.rl_caller);
     if (mcb && um>=mcb && um<mcb+0x100000) um-=mcb; else um=0;
     if (mcb && rl>=mcb && rl<mcb+0x100000) rl-=mcb; else rl=0;
-    snprintf(text,sizeof text,"%s req=%u try=%u fail=%u release=%u detach=%u pg=%u/%03x/%u um=%#lx rl=%#lx",
+    uintptr_t f7=atomic_load(&g_usbp.rl_f7f8),f8=atomic_load(&g_usbp.rl_f768),f9=atomic_load(&g_usbp.rl_f134);
+    if (mcb && f7>=mcb && f7<mcb+0x100000) f7-=mcb;
+    if (mcb && f8>=mcb && f8<mcb+0x100000) f8-=mcb;
+    snprintf(text,sizeof text,"%s req=%u try=%u fail=%u release=%u detach=%u pg=%u/%03x/%u um=%#lx rl=%#lx f7f8=%#lx f768=%#lx f134=%#lx",
              usbp_label(),g_usbp.requests,g_usbp.attempts,g_usbp.failures,
              g_usbp.releases,g_usbp.detaches,g_usbp.pg_calls,g_usbp.pg_cmd_mask,
-             g_usbp.pg_last_rc,um,rl);
+             g_usbp.pg_last_rc,um,rl,f7,f8,f9);
     ses_log("proxy",text);
 }
 

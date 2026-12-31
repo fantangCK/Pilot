@@ -180,6 +180,11 @@ static uint32_t usbp_release(void *devctrl)
 {
     uint8_t *dev = devctrl;
     __atomic_store_n(&g_usbp.rl_caller,(uintptr_t)__builtin_return_address(0),__ATOMIC_RELAXED);
+    if (dev) {
+        __atomic_store_n(&g_usbp.rl_f7f8,*(uintptr_t *)(dev+0x7f0),__ATOMIC_RELAXED);
+        __atomic_store_n(&g_usbp.rl_f768,*(uintptr_t *)(dev+0x768),__ATOMIC_RELAXED);
+        __atomic_store_n(&g_usbp.rl_f134,*(uintptr_t *)(dev+0x134),__ATOMIC_RELAXED);
+    }
     if (!dev) return USBP_ERR_IO;
     uint8_t *root = *(uint8_t **)(dev + USBP_DEV_ROOT);
     if (!root) return USBP_ERR_IO;
@@ -254,10 +259,10 @@ static uint32_t usbp_open_reserved(void *devctrl,int *target)
     usbp_stock.updateinfo_supportasync(devctrl);
     *(uint32_t *)(dev + USBP_DEV_DIRSLOT) = 8u; /* dirEntry idle, per A7M4 */
     *(uint32_t *)(dev + USBP_DEV_PGMODE) = 0u;
-    /* Post-open validation at MediaCommon 0x19e74 requires dev+0x7f8
-     * (driver-private setpgtype impl) non-NULL; generic open zeroed it
-     * and stock rm_open would have installed the slot driver's impl.
-     * Use the same default impl dummy_open installs. */
+    /* Post-open validation at MediaCommon 0x19e74 requires dev+0x7f0
+     * (driver-private setpgtype impl, dec 2032) non-NULL; generic open
+     * zeroed it and stock rm_open would have installed the slot
+     * driver's impl. Use the same default impl dummy_open installs. */
     *(void **)(dev + USBP_DEV_SETPGTYPE_PRIV) = (void *)g_usbp.setpgtype_dflt;
 
     /* vtable: keep whatever the generic open pre-installed (stock default
