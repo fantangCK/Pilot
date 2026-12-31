@@ -30,6 +30,10 @@
 #define USBPVA_RM_OPEN      0x3ba2cUL
 #define USBPVA_RM_MOUNT     0x3be00UL
 #define USBPVA_RM_REJECT    0x3bcc4UL
+#define USBPVA_DRV_REJECT   0x194c0UL   /* mcmn_drv_reject: public reject API
+                                         * called by InfraMediaDetectThreadRM::
+                                         * Update (0xfc88) — the path that
+                                         * produced the real-device detach. */
 #define USBPVA_NAME_RM1     0x4f698UL
 #define USBPVA_NAME_RM2     0x4f6a4UL
 #define USBPVA_NAME_RM3     0x4f6b0UL
@@ -37,6 +41,7 @@
 /* prologue bytes, statically extracted from the 6.01 ELF */
 static const uint32_t USBP_PROLOG_MOUNT[4]  = { 0xa9ba7bfd, 0x910003fd, 0xa90153f3, 0xaa0003f4 };
 static const uint32_t USBP_PROLOG_REJECT[4] = { 0xa9bb7bfd, 0x910003fd, 0xa90153f3, 0xaa0003f4 };
+static const uint32_t USBP_PROLOG_DRV_REJECT[4] = { 0xa9ba7bfd, 0xaa0003e2, 0xd2800006, 0xd2800005 };
 
 /* usbp_stock is defined in usbssd_proxy_impl.inc */
 
@@ -55,6 +60,7 @@ typedef struct {
     /* saved originals for uninstall */
     uint32_t saved_mount[4];
     uint32_t saved_reject[4];
+    uint32_t saved_drv_reject[4];
     void    *saved_open[3];
     uint32_t patched;
 } usbp_install_t;

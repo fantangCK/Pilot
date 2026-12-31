@@ -355,7 +355,7 @@ static void test_refuse_wrong_media(void)
 /* Inert byte arrays only: never execute or protect host code. */
 #include "../usbssd/usbssd_proxy_install.inc"
 static _Alignas(4096) uint8_t image[0x72000], original[sizeof image];
-static uint32_t scratch[16];
+static uint32_t scratch[24];
 static int protect_calls, fail_at;
 static void *fx_lib(const char *name) { (void)name; return image; }
 static void *fx_sym(void *h,const char *name) { (void)name; return h; }
@@ -378,6 +378,7 @@ static void test_installer(void)
     tree_reset();
     memcpy(image+USBPVA_RM_MOUNT,USBP_PROLOG_MOUNT,16);
     memcpy(image+USBPVA_RM_REJECT,USBP_PROLOG_REJECT,16);
+    memcpy(image+USBPVA_DRV_REJECT,USBP_PROLOG_DRV_REJECT,16);
     for (unsigned i=0;i<3;i++) {
         unsigned char *ent=image+USBPVA_TABLE+(USBPVA_ENT_RM1+i)*USBPVA_ENT_STRIDE;
         char *name=(char *)image+USBPVA_NAME_RM1+12*i;
@@ -396,14 +397,14 @@ static void test_installer(void)
     image[USBPVA_RM_MOUNT]^=1;
     CHECK(!usbp_install_run() && g_usbp_install.state==USBP_INST_REFUSED,"reject foreign prologue");
     memcpy(image,original,sizeof image);
-    CHECK(usbp_install_run()==5 && !usbp_install_run(),"install once");
+    CHECK(usbp_install_run()==6 && !usbp_install_run(),"install once");
     g_usbp.active_open_count=1;
     usbp_uninstall();
     CHECK(usbp_patch_matches(),"no uninstall while busy");
     g_usbp.active_open_count=0;
     image[USBPVA_RM_REJECT]^=1;
     usbp_uninstall();
-    CHECK(g_usbp_install.patched==5 && !usbp_patch_matches(),"foreign change preserved");
+    CHECK(g_usbp_install.patched==6 && !usbp_patch_matches(),"foreign change preserved");
     image[USBPVA_RM_REJECT]^=1;
     usbp_uninstall();
     CHECK(!memcmp(original,image,sizeof image),"full uninstall");

@@ -77,9 +77,11 @@ static int usbp_verify_prologs(void)
     uintptr_t base = g_usbp_install.base;
     const uint32_t *mount = (const uint32_t *)(base + USBPVA_RM_MOUNT);
     const uint32_t *reject = (const uint32_t *)(base + USBPVA_RM_REJECT);
+    const uint32_t *dreject = (const uint32_t *)(base + USBPVA_DRV_REJECT);
     for (int i = 0; i < 4; i++) {
         if (mount[i] != USBP_PROLOG_MOUNT[i]) { usbp_refuse("rm_mount prolog mismatch"); return 0; }
         if (reject[i] != USBP_PROLOG_REJECT[i]) { usbp_refuse("rm_reject prolog mismatch"); return 0; }
+        if (dreject[i] != USBP_PROLOG_DRV_REJECT[i]) { usbp_refuse("drv_reject prolog mismatch"); return 0; }
     }
     return 1;
 }
@@ -91,17 +93,22 @@ static int usbp_pages(int writable)
     uintptr_t base=g_usbp_install.base;
     void *table=(void *)(base+USBPVA_TABLE+USBPVA_ENT_RM1*USBPVA_ENT_STRIDE);
     void *mount=(void *)(base+USBPVA_RM_MOUNT), *reject=(void *)(base+USBPVA_RM_REJECT);
+    void *dreject=(void *)(base+USBPVA_DRV_REJECT);
     size_t span=3*USBPVA_ENT_STRIDE;
     if (writable) {
         if (usbp_inst_plat->data_rw(table,span)) return 0;
         if (!usbp_inst_plat->mprotect_rw(mount,16)) {
-            if (!usbp_inst_plat->mprotect_rw(reject,16)) return 1;
-            usbp_inst_plat->mprotect_rx(mount,16);
+            if (!usbp_inst_plat->mprotect_rw(reject,16)) {
+                if (!usbp_inst_plat->mprotect_rw(dreject,16)) return 1;
+                usbp_inst_plat->mprotect_rx(dreject,16);
+            }
+            usbp_inst_plat->mprotect_rx(reject,16);
         }
         usbp_inst_plat->data_ro(table,span);
         return 0;
     }
-    int rc=usbp_inst_plat->mprotect_rx(reject,16);
+    int rc=usbp_inst_plat->mprotect_rx(dreject,16);
+    rc|=usbp_inst_plat->mprotect_rx(reject,16);
     rc|=usbp_inst_plat->mprotect_rx(mount,16);
     rc|=usbp_inst_plat->data_ro(table,span);
     return !rc;
@@ -120,7 +127,9 @@ static int usbp_patch_matches(void)
     usbp_emit_jump(seq,(uintptr_t)usbp_rm_mount_hook);
     if (memcmp((void *)(g_usbp_install.base+USBPVA_RM_MOUNT),seq,16)) return 0;
     usbp_emit_jump(seq,(uintptr_t)usbp_rm_reject_hook);
-    return !memcmp((void *)(g_usbp_install.base+USBPVA_RM_REJECT),seq,16);
+    if (memcmp((void *)(g_usbp_install.base+USBPVA_RM_REJECT),seq,16)) return 0;
+    usbp_emit_jump(seq,(uintptr_t)usbp_drv_reject_hook);
+    return !memcmp((void *)(g_usbp_install.base+USBPVA_DRV_REJECT),seq,16);
 }
 
 /* Install. Returns count of applied patches; refuse_reason set on failure. */
@@ -139,20 +148,22 @@ static uint32_t usbp_install_run(void)
 
     uintptr_t base = g_usbp_install.base;
 
-    /* 1. trampolines in RX/RW scratch: mount at +0, reject at +32 bytes */
-    uint32_t *scratch = (uint32_t *)usbp_inst_plat->alloc_rx_rw(64);
+    /* 1. trampolines in RX/RW scratch: mount +0, reject +32, drv_reject +64 */
+    uint32_t *scratch = (uint32_t *)usbp_inst_plat->alloc_rx_rw(96);
     if (!scratch) { usbp_refuse("scratch alloc failed"); g_usbp_install.state = USBP_INST_FAILED; return 0; }
-    usbp_build_trampoline(scratch,     USBP_PROLOG_MOUNT,  (uint64_t)(base + USBPVA_RM_MOUNT + 16));
-    usbp_build_trampoline(scratch + 8, USBP_PROLOG_REJECT, (uint64_t)(base + USBPVA_RM_REJECT + 16));
-    usbp_inst_plat->clear_cache(scratch,scratch+16);
-    if (usbp_inst_plat->mprotect_rx(scratch,64) || !usbp_pages(1)) {
-        usbp_inst_plat->discard_scratch(scratch,64);
+    usbp_build_trampoline(scratch,      USBP_PROLOG_MOUNT,      (uint64_t)(base + USBPVA_RM_MOUNT + 16));
+    usbp_build_trampoline(scratch + 8,  USBP_PROLOG_REJECT,     (uint64_t)(base + USBPVA_RM_REJECT + 16));
+    usbp_build_trampoline(scratch + 16, USBP_PROLOG_DRV_REJECT, (uint64_t)(base + USBPVA_DRV_REJECT + 16));
+    usbp_inst_plat->clear_cache(scratch,scratch+24);
+    if (usbp_inst_plat->mprotect_rx(scratch,96) || !usbp_pages(1)) {
+        usbp_inst_plat->discard_scratch(scratch,96);
         usbp_refuse("permission preflight failed");
         g_usbp_install.state=USBP_INST_FAILED;
         return 0;
     }
     usbp_stock.orig_rm_mount  = (uint32_t (*)(void *, uint32_t))(void *)scratch;
     usbp_stock.orig_rm_reject = (uint32_t (*)(const char *, uint8_t))(void *)(scratch + 8);
+    usbp_stock.orig_drv_reject = (uint32_t (*)(const char *, uint8_t))(void *)(scratch + 16);
     /* rm_open stays fully intact: direct call, no trampoline */
     usbp_stock.orig_rm_open = (uint32_t (*)(void *))(base + USBPVA_RM_OPEN);
 
@@ -165,16 +176,18 @@ static uint32_t usbp_install_run(void)
         applied++;
     }
 
-    /* 3. prologue hooks on rm_mount/rm_reject */
-    for (int h = 0; h < 2; h++) {
-        uintptr_t va = base + (h ? USBPVA_RM_REJECT : USBPVA_RM_MOUNT);
+    /* 3. prologue hooks on rm_mount/rm_reject/drv_reject */
+    const struct { uint32_t va_off; uint32_t *saved; const void *hookfn; } hooks[3] = {
+        { USBPVA_RM_MOUNT,   g_usbp_install.saved_mount,     &usbp_rm_mount_hook },
+        { USBPVA_RM_REJECT,  g_usbp_install.saved_reject,    &usbp_rm_reject_hook },
+        { USBPVA_DRV_REJECT, g_usbp_install.saved_drv_reject,&usbp_drv_reject_hook },
+    };
+    for (int h = 0; h < 3; h++) {
+        uintptr_t va = base + hooks[h].va_off;
         uint32_t *target = (uint32_t *)va;
-        uint32_t *saved = h ? g_usbp_install.saved_reject : g_usbp_install.saved_mount;
-        for (int i = 0; i < 4; i++) saved[i] = target[i];
+        for (int i = 0; i < 4; i++) hooks[h].saved[i] = target[i];
         uint32_t seq[4];
-        const void *hookfn = h ? (const void *)&usbp_rm_reject_hook
-                               : (const void *)&usbp_rm_mount_hook;
-        usbp_emit_jump(seq, (uint64_t)(uintptr_t)hookfn);
+        usbp_emit_jump(seq, (uint64_t)(uintptr_t)hooks[h].hookfn);
         for (int i = 0; i < 4; i++) target[i] = seq[i];
         usbp_inst_plat->clear_cache((void *)va, (void *)(va + 16));
         applied++;
@@ -195,9 +208,14 @@ static void usbp_uninstall(void)
 {
     if (!g_usbp_install.patched || g_usbp.root || g_usbp.enable || g_usbp.opening || g_usbp.active_open_count ||
         g_usbp.mounted[1] || g_usbp.mounted[2] || !usbp_patch_matches() || !usbp_pages(1)) return;
-    for (int h=1;h>=0;--h) {
-        uint32_t *dst=(uint32_t *)(g_usbp_install.base+(h?USBPVA_RM_REJECT:USBPVA_RM_MOUNT));
-        memcpy(dst,h?g_usbp_install.saved_reject:g_usbp_install.saved_mount,16);
+    const struct { uint32_t va_off; const uint32_t *saved; } unhooks[3] = {
+        { USBPVA_RM_MOUNT,   g_usbp_install.saved_mount },
+        { USBPVA_RM_REJECT,  g_usbp_install.saved_reject },
+        { USBPVA_DRV_REJECT, g_usbp_install.saved_drv_reject },
+    };
+    for (int h=2;h>=0;--h) {
+        uint32_t *dst=(uint32_t *)(g_usbp_install.base+unhooks[h].va_off);
+        memcpy(dst,unhooks[h].saved,16);
         usbp_inst_plat->clear_cache(dst,dst+4);
     }
     for (unsigned i=0;i<3;i++) *usbp_open_slot(i)=g_usbp_install.saved_open[i];

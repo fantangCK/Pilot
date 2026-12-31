@@ -86,11 +86,15 @@ static const char *ses_slot_veto(UsbApReader read_ap,uint32_t target)
 
 static void ses_proxy_log(void)
 {
-    char text[192];
-    snprintf(text,sizeof text,"%s req=%u try=%u fail=%u release=%u detach=%u pg=%u/%03x/%u",
+    char text[224];
+    uintptr_t mcb=usbp_find_base_impl("libInfraMediaCommon.so",NULL);
+    uintptr_t um=atomic_load(&g_usbp.um_caller),rl=atomic_load(&g_usbp.rl_caller);
+    if (mcb && um>=mcb && um<mcb+0x100000) um-=mcb; else um=0;
+    if (mcb && rl>=mcb && rl<mcb+0x100000) rl-=mcb; else rl=0;
+    snprintf(text,sizeof text,"%s req=%u try=%u fail=%u release=%u detach=%u pg=%u/%03x/%u um=%#lx rl=%#lx",
              usbp_label(),g_usbp.requests,g_usbp.attempts,g_usbp.failures,
              g_usbp.releases,g_usbp.detaches,g_usbp.pg_calls,g_usbp.pg_cmd_mask,
-             g_usbp.pg_last_rc);
+             g_usbp.pg_last_rc,um,rl);
     ses_log("proxy",text);
 }
 

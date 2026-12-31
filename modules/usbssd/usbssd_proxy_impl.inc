@@ -40,6 +40,7 @@ static const char *usbp_label(void)
 uint32_t usbp_unmount(void *rootdevctrl)
 {
     uint8_t *root=rootdevctrl;
+    __atomic_store_n(&g_usbp.um_caller,(uintptr_t)__builtin_return_address(0),__ATOMIC_RELAXED);
     if (!root || root!=g_usbp.root || g_usbp.active_open_count || g_usbp.opening)
         return USBP_ERR_IO;
     uint32_t idx=*(uint32_t *)(root+USBP_ROOT_RMIDX);
@@ -178,6 +179,7 @@ static uint32_t usbp_pg_ctl_impl(void *devctrl, uint32_t cmd, void *arg)
 static uint32_t usbp_release(void *devctrl)
 {
     uint8_t *dev = devctrl;
+    __atomic_store_n(&g_usbp.rl_caller,(uintptr_t)__builtin_return_address(0),__ATOMIC_RELAXED);
     if (!dev) return USBP_ERR_IO;
     uint8_t *root = *(uint8_t **)(dev + USBP_DEV_ROOT);
     if (!root) return USBP_ERR_IO;
@@ -248,7 +250,10 @@ static uint32_t usbp_open_reserved(void *devctrl,int *target)
     }
 
     usbp_fill_media_id(dev + USBP_DEV_INFO, rm_idx, sec_sz, sec_cnt, is_ro);
+    usbp_fill_usbsd_id(dev, dev + USBP_DEV_INFO, rm_idx, sec_cnt);
     usbp_stock.updateinfo_supportasync(devctrl);
+    *(uint32_t *)(dev + USBP_DEV_DIRSLOT) = 8u; /* dirEntry idle, per A7M4 */
+    *(uint32_t *)(dev + USBP_DEV_PGMODE) = 0u;
 
     /* vtable: keep whatever the generic open pre-installed (stock default
      * implementations) for the IO path; passthrough in v1. Only the slots
@@ -295,6 +300,22 @@ uint32_t usbp_rm_reject_hook(const char *dev_name, uint8_t flag)
         }
     }
     return usbp_stock.orig_rm_reject(dev_name, flag);
+}
+
+/* mcmn_drv_reject is the public reject entry used by
+ * InfraMediaDetectThreadRM::Update — distinct from mcmn_drv_rm_reject.
+ * Same ownership rule: swallow only while the SSD owns the slot. */
+uint32_t usbp_drv_reject_hook(const char *dev_name, uint8_t flag)
+{
+    if (dev_name) {
+        uint32_t rm_idx = usbp_stock.rm_getrmindex(dev_name);
+        if (rm_idx <= 2u &&
+            (g_usbp.mounted[rm_idx] || g_usbp.open_cnt[rm_idx] > 0u)) {
+            if (!g_usbp.root) g_usbp.mounted[rm_idx] = 0u;
+            return USBP_OK;
+        }
+    }
+    return usbp_stock.orig_drv_reject(dev_name, flag);
 }
 
 #endif /* USBSSD_PROXY_IMPL_INC */

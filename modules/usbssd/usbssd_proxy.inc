@@ -77,6 +77,7 @@ typedef struct {
     _Atomic uint32_t active_open_count;
     _Atomic uint32_t requests, attempts, failures, releases, detaches;
     _Atomic uint32_t pg_calls, pg_errs, pg_cmd_mask, pg_last_rc;
+    _Atomic uintptr_t um_caller, rl_caller; /* return addresses for forensics */
     _Atomic(uint8_t *) root;
     uint32_t saved_idx;
     void *saved_path, *saved_unmount, *saved_power, *saved_exist;
@@ -130,6 +131,7 @@ typedef struct {
     uint32_t (*orig_rm_open)(void *devctrl);
     uint32_t (*orig_rm_mount)(void *rootdevctrl, uint32_t flag);
     uint32_t (*orig_rm_reject)(const char *dev_name, uint8_t flag);
+    uint32_t (*orig_drv_reject)(const char *dev_name, uint8_t flag);
 } usbp_stock_t;
 
 extern usbp_stock_t usbp_stock;
@@ -143,6 +145,7 @@ uint32_t usbp_checkmediaexist(void *rootdevctrl);
 uint32_t usbp_rm_open_hook(void *devctrl);
 uint32_t usbp_rm_mount_hook(void *rootdevctrl, uint32_t flag);
 uint32_t usbp_rm_reject_hook(const char *dev_name, uint8_t flag);
+uint32_t usbp_drv_reject_hook(const char *dev_name, uint8_t flag);
 
 /* ---- pure helpers (fixture-tested) ---- */
 
@@ -183,6 +186,31 @@ static inline void usbp_fill_media_id(uint8_t *info, uint32_t rm_idx,
     }
     *(uint32_t *)(info + 0xd0) = 3u;
     *(uint32_t *)(info + 0xe4) = 3u;
+}
+
+/* Deterministic non-zero 64-byte Media ID, ported from A7M4
+ * usb_cmn_fill_media_id: info+0x54 is copied into drive_info+0xb0 by
+ * libInfraFsys.so, and dev+0x680/+0x6c0 carry the same id+len that
+ * mcmn_drv_nvme_open publishes. A zeroed ID is the leading suspect for
+ * the stock post-open detach observed on FX30 6.01. */
+#define USBP_DEV_MEDIAID    0x680u
+#define USBP_DEV_MEDIAID_LEN 0x6c0u
+static inline void usbp_fill_usbsd_id(uint8_t *dev, uint8_t *info,
+                                      uint32_t rm_idx, uint64_t sec_cnt)
+{
+    uint8_t *id = info + 0x54;
+    memset(id, 0, 0x40u);
+    id[0]='U'; id[1]='S'; id[2]='B'; id[3]='S';
+    id[4]='S'; id[5]='D'; id[6]='0'; id[7]='1';
+    id[12]=(uint8_t)(rm_idx&0xffu); id[13]=(uint8_t)((rm_idx>>8)&0xffu);
+    for (uint32_t i=0;i<8u;i++) id[16u+i]=(uint8_t)((sec_cnt>>(i*8u))&0xffu);
+    static const char vendor[]="Fanxiang";
+    static const char model[]="PS1008";
+    for (uint32_t i=0;i<sizeof vendor-1u;i++) { id[24u+i]=(uint8_t)vendor[i]; if(!vendor[i])break; }
+    for (uint32_t i=0;i<sizeof model-1u;i++) { id[40u+i]=(uint8_t)model[i]; if(!model[i])break; }
+    uint8_t *dev_id = dev + USBP_DEV_MEDIAID;
+    for (uint32_t i=0;i<0x40u;i++) dev_id[i]=id[i];
+    *(uint32_t *)(dev + USBP_DEV_MEDIAID_LEN) = 0x40u;
 }
 
 #endif /* USBSSD_PROXY_INC */
